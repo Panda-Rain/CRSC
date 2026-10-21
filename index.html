@@ -1,11 +1,12 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>进度计划 · 甘特图与网络图</title>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>工程进度计划工具箱 · 中国通号</title>
 
-    <!-- 1. 样式库: Tailwind CSS -->
+<!-- ================= 甘特网络图所需的外部资源（全部 CDN） ================= -->
+<!-- 1. 样式库: Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
@@ -82,11 +83,2742 @@
     <!-- 4. 导出功能库 -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-</head>
-<body class="bg-notion-bg text-gray-900 dark:bg-notion-bgDark dark:text-gray-100 transition-colors duration-200">
-    <div id="root"></div>
 
-    <script type="text/babel">
+<!-- ================= 外壳样式（自有，不依赖 CDN） ================= -->
+<style>
+/* ============================================================
+   外壳 / 首页 / 应用切换
+   甘特图自带 Tailwind，时标图自带一套 CSS（已加 #ts-app 前缀），
+   这里只负责「主页」和「两个工具的容器 + 顶部返回条」。
+   ============================================================ */
+:root{
+  --hm-brand:#014e9e;
+  --hm-brand-2:#0b6bcb;
+  --hm-ink:#1b2027;
+  --hm-ink2:#5b6673;
+  --hm-ink3:#8a94a0;
+  --hm-line:#e4e8ee;
+  --hm-bg:#f5f7fa;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%}
+body{
+  background:var(--hm-bg);
+  color:var(--hm-ink);
+  overflow:hidden;
+}
+/* 甘特图内部要自己的深色方案，别让外层 color-scheme 干扰时标图 */
+#ts-app{color-scheme:light}
+#gantt-dark-scope{color-scheme:light}
+#gantt-dark-scope.dark{color-scheme:dark}
+
+/* ---------------- 路由容器 ---------------- */
+#home-view,
+#app-view{
+  position:fixed;
+  inset:0;
+}
+/* ⚠️ 必须显式写 [hidden] 的 display:none：
+   浏览器 UA 的 [hidden]{display:none} 是「UA 级」，会被作者级的 display:flex / display:block 覆盖，
+   结果 hidden 形同虚设（应用区会永远盖在首页上）。作者级补一条，优先级才压得住。 */
+#home-view[hidden],
+#app-view[hidden]{display:none}
+/* 首页的配色 / 背景 / 排版全部在 home.css 里（深色制图台风格） */
+#app-view{
+  display:flex;
+  flex-direction:column;
+  background:#fff;
+}
+
+/* ---------------- 顶部返回条 ---------------- */
+.app-bar{
+  flex:0 0 44px;
+  height:44px;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:0 12px;
+  background:#fff;
+  border-bottom:1px solid var(--hm-line);
+  box-shadow:0 1px 3px rgba(16,24,40,.04);
+  position:relative;
+  z-index:50;
+}
+.app-back{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  font:inherit;
+  font-size:12.5px;
+  line-height:1;
+  color:var(--hm-ink2);
+  background:#fff;
+  border:1px solid var(--hm-line);
+  border-radius:7px;
+  padding:6px 10px;
+  cursor:pointer;
+  transition:background .14s,color .14s,border-color .14s;
+}
+.app-back:hover{background:#f2f6fc;border-color:#c9d8ea;color:var(--hm-brand)}
+.app-back svg{width:13px;height:13px}
+.app-name{
+  font-size:13px;
+  font-weight:600;
+  color:var(--hm-ink);
+  letter-spacing:.2px;
+  display:flex;
+  align-items:center;
+  gap:7px;
+}
+.app-name i{
+  width:6px;height:6px;border-radius:50%;
+  background:var(--hm-brand-2);
+  display:inline-block;
+}
+.app-bar-spacer{flex:1}
+.app-hint{
+  font-size:11.5px;
+  color:var(--hm-ink3);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+
+/* 甘特图处于深色时，顶部条跟着变深，避免「上浅下深」割裂
+   （甘特图的深色默认跟随系统 prefers-color-scheme，浅色系统下不会触发） */
+#app-view.theme-dark .app-bar{
+  background:#1c1c1e;
+  border-bottom-color:#33363b;
+  box-shadow:none;
+}
+#app-view.theme-dark .app-back{
+  background:#2a2c30;
+  border-color:#3c4046;
+  color:#c3cbd6;
+}
+#app-view.theme-dark .app-back:hover{
+  background:#33373d;
+  border-color:#4a5563;
+  color:#eaf0f7;
+}
+#app-view.theme-dark .app-name{color:#e8eaed}
+#app-view.theme-dark .app-name i{background:#5b9bf0}
+#app-view.theme-dark .app-hint{color:#8b949f}
+
+/* ---------------- 应用舞台 ---------------- */
+.app-stage{
+  flex:1 1 auto;
+  min-height:0;
+  position:relative;
+  background:#fff;
+}
+.app-pane{
+  position:absolute;
+  inset:0;
+  display:block;
+}
+.app-pane[hidden]{display:none}
+#gantt-app{overflow:hidden}
+#gantt-dark-scope{
+  height:100%;
+  background:#fff;
+}
+#gantt-root{height:100%}
+#ts-app{
+  overflow:auto;
+  background:#fff;
+}
+
+/* ---------------- 打印 ---------------- */
+@media print{
+  #home-view,
+  .app-bar{display:none !important}
+  #app-view{position:static}
+  .app-stage{position:static}
+  .app-pane{position:static}
+}
+
+</style>
+
+<!-- ================= 首页样式（深色制图台，规则全部限定在 #home-view 内） ================= -->
+<style>
+/* ============================================================
+   主页（深色制图台）
+   —— 只作用于 #home-view 内部；两个工具界面完全不受影响
+   ============================================================ */
+
+#home-view{
+  /* 局部变量，不往全局泄漏 */
+  --hx-t1:#eef3fb;
+  --hx-t2:#a9b8cd;
+  --hx-t3:#73849c;
+  --hx-line:rgba(142,172,214,.13);
+  --hx-line-2:rgba(142,172,214,.26);
+  --hx-az:#5b9dff;
+  --hx-az-soft:rgba(91,157,255,.14);
+  --hx-br:#c8a165;
+  --hx-sans:"HarmonyOS Sans SC","PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --hx-mono:"SF Mono",ui-monospace,"JetBrains Mono","Cascadia Mono",Consolas,monospace;
+
+  overflow-y:auto;
+  overflow-x:hidden;
+  background:#070b12;
+  color:var(--hx-t1);
+  font-family:var(--hx-sans);
+  font-size:14px;
+  line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+#home-view *,
+#home-view *::before,
+#home-view *::after{ box-sizing:border-box; }
+.hx-mono{
+  font-family:var(--hx-mono);
+  font-variant-numeric:tabular-nums;
+}
+
+/* ---------------- 背景：灯光 + 网格 + 颗粒 ---------------- */
+.hx-bg{
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  overflow:hidden;
+  z-index:0;
+}
+/* 顶部冷光（主光）+ 右下暖光（补光），都是低透明度，只为做出纵深 */
+.hx-bg-lamp{
+  position:absolute;
+  left:50%;
+  top:-46%;
+  width:min(1500px,120vw);
+  aspect-ratio:1/1;
+  transform:translateX(-50%);
+  background:
+    radial-gradient(closest-side, rgba(64,116,208,.26), rgba(64,116,208,.09) 46%, rgba(64,116,208,0) 72%);
+  filter:blur(6px);
+  animation:hxBreath 16s ease-in-out infinite;
+}
+.hx-bg-lamp::after{
+  content:"";
+  position:absolute;
+  right:-34%;
+  bottom:2%;
+  width:62%;
+  aspect-ratio:1/1;
+  background:radial-gradient(closest-side, rgba(200,161,90,.16), rgba(200,161,90,0) 70%);
+}
+.hx-bg-grid{
+  position:absolute;
+  inset:-1px;
+  background-image:
+    linear-gradient(to right, rgba(126,164,222,.062) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(126,164,222,.062) 1px, transparent 1px);
+  background-size:72px 72px;
+  -webkit-mask-image:radial-gradient(115% 78% at 50% -6%, #000 12%, rgba(0,0,0,.55) 48%, transparent 86%);
+  mask-image:radial-gradient(115% 78% at 50% -6%, #000 12%, rgba(0,0,0,.55) 48%, transparent 86%);
+}
+/* 细颗粒：压掉渐变的色带，质感更接近纸质图幅 */
+.hx-bg::after{
+  content://;/n  position:absolute;
+  inset:0;
+  background:radial-gradient(125% 95% at 50% 36%, transparent 42%, rgba(2,5,11,.5) 100%);
+}
+.hx-bg-grain{
+  position:absolute;
+  inset:0;
+  opacity:.42;
+  mix-blend-mode:soft-light;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.86' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+}
+
+/* ---------------- 版心 ---------------- */
+.hx-page{
+  position:relative;
+  z-index:1;
+  min-height:100%;
+  display:flex;
+  justify-content:center;
+  padding:clamp(22px,2.7vh,34px) 28px 22px;
+}
+.hx-wrap{
+  width:100%;
+  max-width:1240px;
+  display:flex;
+  flex-direction:column;
+}
+
+/* ---------------- 入场动画 ---------------- */
+.hx-in{
+  opacity:0;
+  transform:translateY(16px);
+  animation:hxRise .92s cubic-bezier(.22,.68,.16,1) forwards;
+  animation-delay:var(--d,0s);
+}
+
+/* ---------------- 顶栏 ---------------- */
+.hx-rail{
+  position:relative;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:20px;
+  padding-bottom:18px;
+}
+.hx-rail::after{
+  content://;
+  position:absolute;
+  left:calc(50% - 50vw);
+  bottom:0;
+  width:100vw;
+  height:1px;
+  background:var(--hx-line);
+}
+.hx-logo{
+  display:block;
+  height:38px;
+  width:auto;
+  opacity:.97;
+}
+.hx-rail-right{
+  display:flex;
+  align-items:center;
+  gap:13px;
+  white-space:nowrap;
+}
+.hx-rail-name{
+  font-size:13px;
+  letter-spacing:.16em;
+  color:var(--hx-t2);
+}
+.hx-rail-sep{
+  width:1px;
+  height:12px;
+  background:var(--hx-line-2);
+}
+.hx-rail-ver{
+  font-size:11px;
+  letter-spacing:.14em;
+  color:var(--hx-t3);
+}
+
+/* ---------------- 主视觉 ---------------- */
+.hx-hero{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,540px);
+  align-items:center;
+  gap:clamp(28px,4vw,64px);
+  padding:clamp(26px,4.2vh,44px) 0 clamp(22px,3.2vh,32px);
+}
+
+.hx-eyebrow{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin:0 0 20px;
+  font-size:12.5px;
+  letter-spacing:.22em;
+  color:var(--hx-t3);
+  text-transform:uppercase;
+}
+.hx-eyebrow i{
+  width:26px;
+  height:1px;
+  background:linear-gradient(90deg,var(--hx-az),rgba(91,157,255,.15));
+  flex:0 0 auto;
+}
+
+.hx-h1{
+  margin:0;
+  font-size:clamp(35px,4.5vw,64px);
+  line-height:1.2;
+  font-weight:700;
+  letter-spacing:.012em;
+  color:var(--hx-t1);
+}
+.hx-h1 span{ display:block; }
+.hx-h1 em{
+  font-style:normal;
+  color:var(--hx-az);
+}
+
+.hx-lead{
+  margin:20px 0 0;
+  max-width:34em;
+  font-size:14.5px;
+  line-height:1.9;
+  color:#b6c4d6;
+}
+.hx-lead span{ display:block; }
+
+/* 图签式信息条：像图纸右下角的标题栏 */
+.hx-block{
+  display:grid;
+  grid-template-columns:repeat(3,auto);
+  justify-content:start;
+  margin:26px 0 0;
+  border-top:1px solid var(--hx-line);
+  border-bottom:1px solid var(--hx-line);
+}
+.hx-block > div{
+  padding:12px 26px 12px 0;
+}
+.hx-block > div + div{
+  padding-left:24px;
+  border-left:1px solid var(--hx-line);
+}
+.hx-block dt{
+  font-size:10px;
+  letter-spacing:.24em;
+  color:var(--hx-t3);
+  text-transform:uppercase;
+}
+.hx-block dd{
+  margin:5px 0 0;
+  font-size:13px;
+  color:var(--hx-t2);
+  white-space:nowrap;
+}
+.hx-block dd b{
+  font-family:var(--hx-mono);
+  font-weight:600;
+  font-size:15px;
+  color:var(--hx-t1);
+  margin-right:2px;
+}
+
+/* ---------------- 制图样张 ---------------- */
+.hx-sheet{
+  position:relative;
+  z-index:0;
+  margin:0;
+  color:var(--hx-line-2);
+  min-width:0;
+}
+.hx-sheet::before{
+  content://;
+  position:absolute;
+  inset:-12% -8%;
+  z-index:-1;
+  border-radius:50%;
+  background:radial-gradient(closest-side, rgba(64,124,214,.15), rgba(64,124,214,0) 72%);
+  pointer-events:none;
+}
+.hx-sheet svg{
+  display:block;
+  width:100%;
+  height:auto;
+  overflow:visible;
+}
+.hx-crop{ opacity:.85; }
+.hx-sheet-t1{
+  font-family:var(--hx-sans);
+  font-size:14px;
+  font-weight:600;
+  letter-spacing:.3em;
+  fill:#c3d0e2;
+}
+.hx-sheet-t2{
+  font-size:7.5px;
+  letter-spacing:.24em;
+  fill:#8b9cb4;
+  opacity:.9;
+}
+.hx-sheet-t3{
+  font-size:11px;
+  letter-spacing:.16em;
+  fill:var(--hx-t3);
+}
+.hx-sheet-rule{
+  stroke:var(--hx-line);
+}
+.hx-grid line{
+  stroke:rgba(126,164,222,.075);
+}
+.hx-grid line.hx-grid-major{ stroke:rgba(126,164,222,.14); }
+.hx-grid line.hx-grid-row{ stroke:rgba(126,164,222,.1); }
+
+.hx-names text{
+  font-family:var(--hx-sans);
+  font-size:11.5px;
+  letter-spacing:.08em;
+  fill:#8fa1b8;
+}
+
+.hx-deps{ color:rgba(166,192,226,.5); }
+.hx-deps path{
+  stroke-dashoffset:100;
+  animation:hxDraw 1.1s cubic-bezier(.4,.1,.2,1) .9s both;
+}
+
+.hx-bar-bg{ fill:rgba(91,157,255,.14); }
+.hx-bar-fill{
+  fill:url(#hxBarFill);
+  filter:drop-shadow(0 6px 14px rgba(38,98,196,.4));
+  transform-box:fill-box;
+  transform-origin:left center;
+  animation:hxGrow .9s cubic-bezier(.2,.75,.2,1) both;
+  animation-delay:var(--d,.6s);
+}
+
+.hx-today line{
+  stroke:rgba(216,180,112,.7);
+  stroke-width:1;
+}
+.hx-today circle{ fill:#dcb87a; }
+.hx-today text{
+  font-family:var(--hx-sans);
+  font-size:8.5px;
+  letter-spacing:.1em;
+  fill:var(--hx-br);
+  opacity:.9;
+}
+.hx-today{
+  animation:hxFade .8s ease 1.5s both;
+}
+
+.hx-axis text{
+  font-size:8px;
+  letter-spacing:.12em;
+  fill:#8b9cb4;
+  opacity:.9;
+}
+.hx-axis-legend line{
+  stroke:rgba(200,161,90,.6);
+  stroke-width:1;
+}
+.hx-axis-legend text{
+  font-family:var(--hx-sans);
+  font-size:8.5px;
+  letter-spacing:.06em;
+  fill:var(--hx-t3);
+}
+
+/* ---------------- 工具条目 ---------------- */
+.hx-tools{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+}
+/* 分隔线突破版心、直通视口左右边缘——这是"图幅"而不是"卡片"的关键 */
+.hx-tools::before,
+.hx-tools::after{
+  content://;
+  position:absolute;
+  left:calc(50% - 50vw);
+  width:100vw;
+  height:1px;
+  background:var(--hx-line);
+  pointer-events:none;
+}
+.hx-tools::before{ top:0; }
+.hx-tools::after{ bottom:0; }
+.hx-tool{
+  position:relative;
+  display:grid;
+  grid-template-columns:84px minmax(0,1fr) 200px 76px;
+  align-items:center;
+  gap:0;
+  width:100%;
+  text-align:left;
+  background:transparent;
+  font:inherit;
+  color:inherit;
+  border:0;
+  padding:19px 4px 19px 0;
+  cursor:pointer;
+  isolation:isolate;
+  transition:background-color .22s ease;
+  outline:none;
+}
+.hx-tool + .hx-tool{
+  border-top:1px solid var(--hx-line);
+}
+/* hover 洗色：从左侧淡淡的色带铺开 */
+.hx-tool::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  background:linear-gradient(90deg, rgba(91,157,255,.1), rgba(91,157,255,.028) 42%, transparent 72%);
+  opacity:0;
+  transition:opacity .24s ease;
+}
+/* 左缘强调条 */
+.hx-tool::after{
+  content:"";
+  position:absolute;
+  left:0;
+  top:22px;
+  bottom:22px;
+  width:2px;
+  background:var(--hx-az);
+  transform:scaleY(0);
+  transform-origin:top center;
+  transition:transform .28s cubic-bezier(.3,.8,.2,1);
+}
+.hx-tool:hover::before,
+.hx-tool:focus-visible::before{ opacity:1; }
+.hx-tool:hover::after,
+.hx-tool:focus-visible::after{ transform:scaleY(1); }
+.hx-tool:focus-visible{
+  box-shadow:inset 0 0 0 1px rgba(91,157,255,.45);
+  border-radius:2px;
+}
+.hx-tool--brass::before{
+  background:linear-gradient(90deg, rgba(200,161,90,.1), rgba(200,161,90,.028) 42%, transparent 72%);
+}
+.hx-tool--brass::after{ background:var(--hx-br); }
+
+.hx-idx{
+  font-size:12.5px;
+  letter-spacing:.1em;
+  color:#8b9cb4;
+  padding-left:18px;
+  align-self:start;
+  padding-top:6px;
+  transition:color .2s ease;
+}
+.hx-tool:hover .hx-idx,
+.hx-tool:focus-visible .hx-idx{ color:var(--hx-az); }
+.hx-tool--brass:hover .hx-idx,
+.hx-tool--brass:focus-visible .hx-idx{ color:var(--hx-br); }
+
+.hx-body{
+  display:block;
+  min-width:0;
+  padding-right:20px;
+}
+.hx-title-row{
+  display:flex;
+  align-items:baseline;
+  gap:14px;
+  flex-wrap:wrap;
+}
+.hx-title{
+  font-size:21px;
+  font-weight:700;
+  letter-spacing:.03em;
+  color:var(--hx-t1);
+}
+.hx-kicker{
+  font-size:12px;
+  letter-spacing:.14em;
+  color:var(--hx-t3);
+}
+.hx-desc{
+  display:block;
+  margin-top:9px;
+  font-size:13.5px;
+  line-height:1.7;
+  color:#b6c4d6;
+  max-width:52em;
+}
+.hx-tags{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-top:13px;
+}
+.hx-tags > span{
+  font-size:11.5px;
+  letter-spacing:.04em;
+  color:#93a5bd;
+  border:1px solid rgba(142,172,214,.18);
+  border-radius:999px;
+  padding:3px 10px;
+  transition:color .2s ease,border-color .2s ease;
+}
+.hx-tool:hover .hx-tags > span{
+  color:var(--hx-t2);
+  border-color:var(--hx-line-2);
+}
+
+/* 右侧小示意 */
+.hx-art{
+  display:block;
+  padding-right:22px;
+  color:rgba(91,157,255,.62);
+  opacity:.62;
+  transition:opacity .26s ease;
+}
+.hx-tool--brass .hx-art{ color:rgba(200,161,90,.72); }
+.hx-art svg{
+  display:block;
+  width:100%;
+  height:auto;
+  transition:transform .38s cubic-bezier(.3,.8,.2,1);
+}
+.hx-tool:hover .hx-art svg,
+.hx-tool:focus-visible .hx-art svg{ transform:translateY(-3px); }
+.hx-art-grid{ color:rgba(142,172,214,.16); stroke-width:1; }
+.hx-art-deps{ color:rgba(142,172,214,.42); }
+.hx-art-bars{ fill:currentColor; }
+.hx-art-edges{ color:rgba(142,172,214,.5); }
+.hx-art-crit{ color:rgba(226,120,110,.85); }
+.hx-art-nodes{ color:rgba(214,226,242,.8); }
+.hx-tool:hover .hx-art,
+.hx-tool:focus-visible .hx-art{ opacity:1; }
+.hx-tool:hover .hx-art-bars rect,
+.hx-tool:hover .hx-art-edges,
+.hx-tool:hover .hx-art-nodes{ transition:opacity .3s ease; }
+
+/* 进入箭头 */
+.hx-go{
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+}
+.hx-go svg{
+  width:40px;
+  height:40px;
+  padding:11px;
+  border:1px solid var(--hx-line-2);
+  border-radius:50%;
+  color:var(--hx-t2);
+  transition:transform .26s cubic-bezier(.3,.8,.2,1), color .2s, border-color .2s, background-color .2s;
+}
+.hx-tool:hover .hx-go svg,
+.hx-tool:focus-visible .hx-go svg{
+  color:#0a1018;
+  background:var(--hx-az);
+  border-color:var(--hx-az);
+  transform:translateX(4px);
+}
+.hx-tool--brass:hover .hx-go svg,
+.hx-tool--brass:focus-visible .hx-go svg{
+  background:var(--hx-br);
+  border-color:var(--hx-br);
+}
+
+/* ---------------- 作者 / 页脚 ---------------- */
+.hx-foot{
+  margin-top:auto;
+  padding-top:24px;
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  gap:28px;
+  flex-wrap:wrap;
+}
+.hx-author{
+  display:flex;
+  align-items:flex-start;
+  gap:14px;
+  min-width:0;
+  max-width:640px;
+}
+.hx-avatar{
+  flex:0 0 auto;
+  width:38px;
+  height:38px;
+  border-radius:50%;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:15px;
+  font-weight:700;
+  color:#cfe0f7;
+  background:rgba(91,157,255,.13);
+  box-shadow:inset 0 0 0 1px rgba(91,157,255,.32);
+}
+.hx-author-copy{ min-width:0; }
+.hx-author-line{
+  display:flex;
+  align-items:baseline;
+  gap:10px;
+}
+.hx-author-line b{
+  font-size:14px;
+  font-weight:700;
+  letter-spacing:.08em;
+  color:var(--hx-t1);
+}
+.hx-author-line span{
+  font-size:11.5px;
+  letter-spacing:.12em;
+  color:var(--hx-t3);
+}
+.hx-author-copy p{
+  margin:6px 0 0;
+  font-size:12.5px;
+  line-height:1.75;
+  color:var(--hx-t3);
+}
+.hx-foot-note{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:5px;
+  text-align:right;
+  font-size:11.5px;
+  line-height:1.6;
+  color:var(--hx-t3);
+}
+.hx-foot-note .hx-mono{
+  font-size:11px;
+  letter-spacing:.1em;
+  color:var(--hx-t3);
+  opacity:.85;
+}
+
+/* ---------------- 关键帧 ---------------- */
+@keyframes hxRise{
+  from{ opacity:0; transform:translateY(16px); }
+  to{ opacity:1; transform:none; }
+}
+@keyframes hxBreath{
+  0%,100%{ opacity:.86; }
+  50%{ opacity:1; }
+}
+@keyframes hxGrow{
+  from{ transform:scaleX(0); }
+  to{ transform:scaleX(1); }
+}
+@keyframes hxDraw{
+  from{ stroke-dashoffset:100; }
+  to{ stroke-dashoffset:0; }
+}
+@keyframes hxFade{
+  from{ opacity:0; }
+  to{ opacity:1; }
+}
+
+/* ---------------- 响应式 ---------------- */
+@media (max-width:1180px){
+  .hx-tool{ grid-template-columns:68px minmax(0,1fr) 160px 66px; }
+  .hx-title{ font-size:19px; }
+  .hx-hero{ grid-template-columns:minmax(0,1fr) minmax(0,460px); gap:40px; }
+}
+@media (max-width:1020px){
+  .hx-hero{
+    grid-template-columns:minmax(0,1fr);
+    gap:30px;
+    padding-bottom:26px;
+  }
+  .hx-sheet{
+    order:2;
+    max-width:560px;
+  }
+  .hx-h1{ font-size:clamp(31px,5.6vw,46px); }
+  .hx-lead{ max-width:38em; }
+}
+@media (max-width:900px){
+  .hx-tool{ grid-template-columns:54px minmax(0,1fr) 58px; padding:18px 2px 18px 0; }
+  .hx-art{ display:none; }
+  .hx-go svg{ width:36px; height:36px; padding:10px; }
+  /* 窄屏把样张收起来，保证首屏就能看到两个工具入口 */
+  .hx-sheet{ display:none; }
+  .hx-hero{ padding:24px 0 20px; }
+  .hx-foot{ padding-top:18px; }
+}
+@media (max-width:720px){
+  .hx-page{ padding:20px 18px 28px; }
+  .hx-logo{ height:30px; }
+  .hx-rail-name{ font-size:12px; letter-spacing:.1em; }
+  .hx-rail-sep,
+  .hx-rail-ver{ display:none; }
+  .hx-h1{ font-size:clamp(29px,7.6vw,38px); }
+  .hx-lead{ font-size:14px; margin-top:18px; }
+  .hx-block{ grid-template-columns:1fr 1fr; }
+  .hx-block > div{ padding:10px 14px 10px 0; }
+  .hx-block > div + div{ padding-left:14px; }
+  .hx-block > div:nth-child(3){
+    grid-column:1 / -1;
+    border-left:0;
+    border-top:1px solid var(--hx-line);
+    padding-left:0;
+  }
+  .hx-block dd{ font-size:12px; }
+  .hx-title{ font-size:17px; }
+  .hx-kicker{ font-size:11px; letter-spacing:.08em; }
+  .hx-desc{ font-size:12.5px; }
+  .hx-tags > span{ font-size:11px; padding:2px 8px; }
+  .hx-foot{ padding-top:24px; }
+  .hx-foot-note{ align-items:flex-start; text-align:left; }
+}
+
+/* 矮屏（1366×768 这类常见办公/现场笔记本）：收紧节奏，保证两个入口都在首屏 */
+@media (max-height:820px) and (min-width:1021px){
+  .hx-page{ padding-top:18px; padding-bottom:18px; }
+  .hx-rail{ padding-bottom:14px; }
+  .hx-hero{ padding:20px 0 18px; }
+  .hx-h1{ font-size:clamp(33px,3.85vw,50px); }
+  .hx-eyebrow{ margin-bottom:16px; }
+  .hx-lead{ margin-top:16px; line-height:1.8; }
+  .hx-block{ margin-top:20px; }
+  .hx-block > div{ padding-top:10px; padding-bottom:10px; }
+  .hx-tool{ padding:15px 4px 15px 0; }
+  .hx-tool::after{ top:15px; bottom:15px; }
+  .hx-desc{ margin-top:7px; }
+  .hx-tags{ margin-top:10px; }
+  .hx-foot{ padding-top:14px; }
+  /* 样张按 520:340 定高，宽度一缩整段就矮下去——这是矮屏压缩的关键一支。
+     注意：上限必须加在 SVG 上。加在 .hx-sheet 上再配 margin-left:auto 会触发
+     网格项的"auto 外边距不拉伸"规则，宽度会塌成内容宽度（实测只剩 300px）。 */
+  .hx-sheet svg{ max-width:492px; margin-left:auto; }
+  .hx-hero{ padding-bottom:12px; }
+}
+
+/* 动效偏好：关掉所有动画，直接呈现终态 */
+@media (prefers-reduced-motion:reduce){
+  #home-view *,
+  #home-view *::before,
+  #home-view *::after{
+    animation-duration:.001ms !important;
+    animation-delay:0s !important;
+    transition-duration:.001ms !important;
+  }
+}
+
+</style>
+
+<!-- ================= 时标网络图样式（全部限定在 #ts-app 内，不会污染上面的界面） ================= -->
+<style>
+#ts-app{--bg:#ffffff; --ink:#212121; --ink2:#616161; --ink3:#9e9e9e;
+    --line:#eeeeee; --line2:#d5d5d5; --axis:#f5f5f5;
+    --work:#455a64; --crit:#d32f2f; --wave:#ffa000;
+    --dummy:#90a4ae; --today:#2e7d32;
+    --font: system-ui, "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif;}
+#ts-app *{box-sizing:border-box}
+#ts-app{margin:0;padding:0}
+#ts-app{background:var(--bg); color:var(--ink); font-family:var(--font);
+    font-size:13px; line-height:1.5; padding:18px 20px 40px;
+    -webkit-font-smoothing:antialiased;}
+#ts-app /* ---------- 页头 ---------- */ .head{border-bottom:2px solid var(--ink); padding-bottom:10px; margin-bottom:14px}
+#ts-app .head h1{margin:0 0 5px; font-size:19.5px; font-weight:700; letter-spacing:1px; text-align:center; line-height:1.35}
+#ts-app .chart-name{text-align:center; font-size:13.5px; font-weight:600; letter-spacing:4px; color:#455a64; margin-bottom:9px; text-indent:4px}
+#ts-app .head .sub{color:var(--ink2); font-size:12.5px}
+#ts-app .meta{display:flex; flex-wrap:wrap; gap:8px 26px; font-size:12.5px; color:var(--ink2); padding-top:8px; border-top:1px dotted #d5d5d5}
+#ts-app .edited-tag{color:#1565c0}
+#ts-app .ver{margin-left:auto; color:#9e9e9e; font-size:12px; letter-spacing:.4px; white-space:nowrap; font-variant-numeric:tabular-nums}
+#ts-app .meta b{color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums}
+#ts-app .meta .crit-txt b{color:var(--crit)}
+#ts-app /* ---------- 工具条 ---------- */ .toolbar{display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px;
+    padding:9px 12px; background:#fafafa; border:1px solid var(--line2);
+    border-radius:4px; margin-bottom:10px; font-size:12.5px;}
+#ts-app .grp{display:flex; align-items:center; gap:6px}
+#ts-app .grp .lbl{color:var(--ink3); font-size:12px; margin-right:2px}
+#ts-app .grp.right{margin-left:auto}
+#ts-app button{font-family:var(--font); font-size:12.5px; padding:4px 11px; cursor:pointer;
+    border:1px solid #cfcfcf; background:#fff; color:var(--ink); border-radius:3px;
+    transition:.12s;}
+#ts-app button:hover{background:#f0f0f0; border-color:#9e9e9e}
+#ts-app button.on{background:var(--ink); color:#fff; border-color:var(--ink)}
+#ts-app label{display:inline-flex; align-items:center; gap:5px; cursor:pointer; user-select:none}
+#ts-app input[type=checkbox]{accent-color:#212121; width:13px; height:13px; cursor:pointer}
+#ts-app .chips{display:flex; flex-wrap:wrap; gap:5px}
+#ts-app .chip{display:inline-flex; align-items:center; gap:5px; padding:3px 9px; font-size:12px;
+    border:1px solid #d0d0d0; border-radius:11px; cursor:pointer; background:#fff;
+    user-select:none; transition:.12s;}
+#ts-app .chip .dot{width:7px; height:7px; border-radius:50%}
+#ts-app .chip.off{opacity:.34; background:#f5f5f5; border-style:dashed}
+#ts-app /* ---------- 图区 ---------- */ .chart-wrap{border:1px solid var(--line2); border-radius:4px; overflow:auto;
+    background:#fff; position:relative;}
+#ts-app .chart-wrap svg{display:block}
+#ts-app .hint{font-size:12px; color:var(--ink3); padding:6px 2px 0;}
+#ts-app /* ---------- 图例 ---------- */ .legend{display:flex; flex-wrap:wrap; gap:8px 22px; padding:10px 12px;
+    border:1px solid var(--line2); border-top:none; font-size:12px; color:var(--ink2);
+    background:#fcfcfc; border-radius:0 0 4px 4px; margin-bottom:16px;}
+#ts-app .legend span{display:inline-flex; align-items:center; gap:6px}
+#ts-app .lg-line{display:inline-block; width:34px; height:0; border-top-width:2px; border-top-style:solid}
+#ts-app .lg-wave{display:inline-block; width:34px; height:8px}
+#ts-app /* ---------- 表格 ---------- */ .sec-title{font-size:13.5px; font-weight:700; margin:0 0 8px; padding-left:8px; border-left:3px solid var(--ink)}
+#ts-app .tbl-wrap{border:1px solid var(--line2); border-radius:4px; overflow:auto}
+#ts-app .tbl-wrap table{table-layout:fixed; width:100%}
+#ts-app table{border-collapse:collapse; width:100%; font-size:12px; font-variant-numeric:tabular-nums}
+#ts-app th, #ts-app td{padding:5px 8px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap}
+#ts-app thead th{background:#f0f0f0; font-weight:600; color:var(--ink); position:sticky; top:0;
+    border-bottom:1px solid #bdbdbd; font-size:12px;}
+#ts-app tbody tr{cursor:pointer}
+#ts-app tbody tr:hover{background:#f5f9ff}
+#ts-app tbody tr.sel{background:#fff4f4}
+#ts-app tbody tr.crit td:nth-child(2){font-weight:600}
+#ts-app td.num{text-align:right}
+#ts-app th.num{text-align:right}
+#ts-app .yes{color:var(--crit); font-weight:600}
+#ts-app .no{color:var(--ink3)}
+#ts-app .disc-tag{display:inline-block; padding:1px 6px; border-radius:2px; font-size:11px; color:#fff}
+#ts-app /* ---------- 提示浮层 ---------- */ #tip{position:fixed; z-index:99; pointer-events:none; display:none;
+    background:#263238; color:#fff; font-size:12px; line-height:1.65;
+    padding:8px 11px; border-radius:4px; box-shadow:0 4px 16px rgba(0,0,0,.24);
+    max-width:280px;}
+#ts-app #tip .t-name{font-weight:600; font-size:12.5px; margin-bottom:3px}
+#ts-app #tip .t-row{color:#b0bec5}
+#ts-app #tip .t-row b{color:#fff; font-weight:500}
+#ts-app #tip .t-crit{color:#ff8a80}
+#ts-app #tip .t-note{margin-top:6px; padding-top:6px; border-top:1px solid rgba(255,255,255,.22);
+    color:#ffe082; white-space:normal; line-height:1.6;}
+#ts-app /* ---------- SVG 元素 ---------- */ .task{cursor:pointer}
+#ts-app .dim{opacity:.16}
+#ts-app .ax-date{font-size:10.5px; fill:#424242; font-family:var(--font); font-variant-numeric:tabular-nums}
+#ts-app .ax-day{font-size:9.5px; fill:#9e9e9e; font-family:var(--font); font-variant-numeric:tabular-nums}
+#ts-app .task-name{font-family:var(--font); fill:#212121; paint-order:stroke; stroke:#fff; stroke-width:3px; stroke-linejoin:round}
+#ts-app .task-dur{font-family:var(--font); fill:#9e9e9e; font-variant-numeric:tabular-nums; paint-order:stroke; stroke:#fff; stroke-width:3px; stroke-linejoin:round}
+#ts-app .node-no{font-family:var(--font); font-size:10.5px; font-weight:600; fill:#212121; font-variant-numeric:tabular-nums}
+#ts-app /* ---------- 编辑弹窗 ---------- */ .modal{position:fixed; inset:0; background:rgba(0,0,0,.42); display:none; z-index:200; align-items:center; justify-content:center}
+#ts-app .modal.open{display:flex}
+#ts-app .modal-box{background:#fff; width:min(1280px,97vw); max-height:92vh; border-radius:6px;
+    display:flex; flex-direction:column; box-shadow:0 24px 64px rgba(0,0,0,.32); overflow:hidden;}
+#ts-app .modal-head{display:flex; align-items:center; gap:12px; padding:12px 16px;
+    border-bottom:1px solid #e0e0e0; flex:none;}
+#ts-app .modal-head b{font-size:14px}
+#ts-app .modal-head .sp{flex:1}
+#ts-app .edit-err{color:#c62828; font-size:12px; font-weight:600; display:none}
+#ts-app .edit-err.show{display:inline}
+#ts-app .modal-proj{display:flex; gap:18px; align-items:center; flex-wrap:wrap; flex:none;
+    padding:10px 16px; background:#fafafa; border-bottom:1px solid #eee; font-size:12.5px; color:#616161;}
+#ts-app .modal-proj label{display:inline-flex; align-items:center; gap:6px; color:#616161}
+#ts-app .modal-proj input, #ts-app .modal-proj select{font-family:var(--font); font-size:12.5px; padding:4px 7px; border:1px solid #cfcfcf;
+    border-radius:3px; color:#212121;}
+#ts-app .modal-proj input:focus, #ts-app .modal-proj select:focus{outline:none; border-color:#1565c0}
+#ts-app #inpName{width:260px}
+#ts-app .modal-body{overflow:auto; flex:1; min-height:0}
+#ts-app #editTable{width:100%; border-collapse:collapse; font-size:12.5px}
+#ts-app #editTable th{background:#f0f0f0; padding:7px 8px; text-align:left; font-weight:600;
+    position:sticky; top:0; z-index:2; border-bottom:1px solid #bdbdbd; white-space:nowrap;}
+#ts-app #editTable td{padding:3px 6px; border-bottom:1px solid #f2f2f2}
+#ts-app #editTable tr:hover td{background:#fafcff}
+#ts-app #editTable input, #ts-app #editTable select{width:100%; padding:4px 6px; border:1px solid #ddd; border-radius:3px;
+    font-family:var(--font); font-size:12.5px; color:#212121; background:#fff;}
+#ts-app #editTable input:focus, #ts-app #editTable select:focus{outline:none; border-color:#1565c0; box-shadow:0 0 0 2px rgba(21,101,192,.12)}
+#ts-app .id-cell{font-family:ui-monospace,Consolas,monospace; color:#616161; font-weight:700; text-align:center; font-size:12px}
+#ts-app .drag-handle{cursor:grab; color:#bdbdbd; font-size:15px; line-height:1; user-select:none;
+    display:inline-block; padding:2px 3px; border-radius:3px;}
+#ts-app .drag-handle:hover{color:#616161; background:#eee}
+#ts-app .drag-handle:active{cursor:grabbing}
+#ts-app #editTable tr.dragging td{background:#e8f1fb !important; opacity:.55}
+#ts-app #editTable tr.drag-over td{border-top:2px solid #1565c0}
+#ts-app .start-input{background:#f6f6f6 !important}
+#ts-app .start-input.pinned{background:#e8f2fd !important; border-color:#64b5f6 !important; color:#0d47a1 !important; font-weight:600}
+#ts-app .start-input.blocked{background:#fff3e0 !important; border-color:#ffb74d !important; color:#e65100 !important}
+#ts-app .move-btns{display:flex; gap:3px; justify-content:center; align-items:center}
+#ts-app .move-btns button{border:1px solid #dcdcdc; background:#fff; border-radius:3px; width:19px; height:19px;
+    font-size:10px; line-height:1; padding:0; cursor:pointer; color:#616161;}
+#ts-app .move-btns button:hover{background:#f0f0f0; border-color:#9e9e9e; color:#212121}
+#ts-app .move-btns .del-btn{width:19px; height:19px; font-size:14px; color:#c62828}
+#ts-app .move-btns .del-btn:hover{background:#ffebee; border-color:#ef9a9a}
+#ts-app .del-btn{border:none; background:none; color:#c62828; cursor:pointer; font-size:17px;
+    line-height:1; padding:2px 6px; border-radius:3px;}
+#ts-app .del-btn:hover{background:#ffebee}
+#ts-app .modal-foot{display:flex; gap:8px; align-items:center; flex-wrap:wrap; flex:none;
+    padding:10px 16px; border-top:1px solid #e0e0e0; background:#fafafa;}
+#ts-app .modal-foot .tip{font-size:11.5px; color:#9e9e9e; margin-left:auto}
+#ts-app .paste-area{display:none; padding:12px 16px; border-top:1px solid #eee; background:#fcfcfc; flex:none}
+#ts-app .paste-area.open{display:block}
+#ts-app .paste-area textarea{width:100%; height:110px; padding:8px 10px; font-family:ui-monospace,Consolas,monospace;
+    font-size:12px; border:1px solid #cfcfcf; border-radius:3px; resize:vertical; line-height:1.6;}
+#ts-app .paste-area .ph{font-size:11.5px; color:#9e9e9e; margin:0 0 6px; line-height:1.7}
+#ts-app .paste-area .ph code{background:#eee; padding:1px 5px; border-radius:2px; color:#455a64}
+#ts-app .row-btns{display:flex; gap:4px; justify-content:center}
+#ts-app /* ---------- 打印 ---------- */ @page{size:A3 landscape; margin:8mm}
+@media print{#ts-app{padding:0; font-size:11px}
+#ts-app .toolbar, #ts-app .hint, #ts-app #tip{display:none !important}
+#ts-app .chart-wrap{overflow:visible; border:none}
+#ts-app .chart-wrap svg{width:auto !important; height:auto !important; max-width:100%; max-height:190mm}
+#ts-app .legend{page-break-inside:avoid; margin-bottom:0; border-top:1px solid #d5d5d5}
+#ts-app .head h1{font-size:16px}
+#ts-app /* 参数表单独一页，固定列宽避免横向溢出 */ .tbl-wrap{page-break-before:always; break-before:page; overflow:visible; border:1px solid #ccc; max-width:none; margin:0}
+#ts-app .sec-title{page-break-after:avoid; break-after:avoid}
+#ts-app table{table-layout:fixed; width:100%; font-size:10.5px}
+#ts-app th, #ts-app td{padding:3px 5px; overflow:hidden; text-overflow:ellipsis}
+#ts-app thead th{position:static}
+#ts-app tbody tr:hover{background:transparent}}
+</style>
+</head>
+
+<body>
+
+<!-- ########################## 首页：功能选择 ########################## -->
+<div id="home-view" role="main">
+    <div class="hx-page">
+
+      <!-- ================= 背景层：网格 / 灯光 / 颗粒 ================= -->
+      <div class="hx-bg" aria-hidden="true">
+        <div class="hx-bg-lamp"></div>
+        <div class="hx-bg-grid"></div>
+        <div class="hx-bg-grain"></div>
+      </div>
+
+      <div class="hx-wrap">
+
+        <!-- ================= 顶栏 ================= -->
+        <header class="hx-rail hx-in" style="--d:.05s">
+          <img class="hx-logo" src="data:image/png;base64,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" alt="中国通号 CRSC" width="816" height="112">
+          <div class="hx-rail-right">
+            <span class="hx-rail-name">工程进度计划工具箱</span>
+            <span class="hx-rail-sep"></span>
+            <span class="hx-rail-ver hx-mono">V 1.0</span>
+          </div>
+        </header>
+
+        <!-- ================= 主视觉 ================= -->
+        <section class="hx-hero">
+
+          <div class="hx-hero-copy">
+            <p class="hx-eyebrow hx-in" style="--d:.12s">
+              <i></i>地铁机电 · BAS / 门禁 / 综合监控
+            </p>
+
+            <h1 class="hx-h1 hx-in" style="--d:.2s">
+              <span>排得清<em>工期</em>，</span>
+              <span>讲得清<em>工序</em>。</span>
+            </h1>
+
+            <p class="hx-lead hx-in" style="--d:.3s">
+              <span>把地铁机电的工序排进日历，再把每一道工序讲到人能照着干。</span>
+              <span>同一套数据换两种看法——横道看排布，时标看逻辑。</span>
+            </p>
+
+            <dl class="hx-block hx-in" style="--d:.4s">
+              <div>
+                <dt>工具</dt>
+                <dd><b>2</b> 个 · 相互独立</dd>
+              </div>
+              <div>
+                <dt>存档</dt>
+                <dd>本机自动保存</dd>
+              </div>
+              <div>
+                <dt>导出</dt>
+                <dd>PNG · PDF · JSON</dd>
+              </div>
+            </dl>
+          </div>
+
+          <!-- 制图样张：进度计划示意（装饰，读屏忽略） -->
+          <figure class="hx-sheet hx-in" style="--d:.26s" aria-hidden="true">
+            <svg id="hxSheet" viewBox="0 0 520 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="hxBarFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#83bbff"/>
+                  <stop offset="1" stop-color="#3a76cd"/>
+                </linearGradient>
+              </defs>
+              <g class="hx-crop" stroke="currentColor" stroke-width="1">
+                <path d="M1 15V1h14"/>
+                <path d="M505 1h14v14"/>
+                <path d="M1 325v14h14"/>
+                <path d="M505 339h14v-14"/>
+              </g>
+
+              <text x="14" y="37" class="hx-sheet-t1">进度计划</text>
+              <text x="14" y="53" class="hx-sheet-t2 hx-mono">PROGRESS PLAN</text>
+              <text x="506" y="37" class="hx-sheet-t3 hx-mono" text-anchor="end">2026.10</text>
+              <text x="506" y="53" class="hx-sheet-t3 hx-mono" text-anchor="end" opacity=".5">CRSC</text>
+              <line x1="0" y1="66" x2="520" y2="66" stroke="currentColor" class="hx-sheet-rule"/>
+
+              <!-- 网格 -->
+              <g class="hx-grid" stroke="currentColor" stroke-width="1">
+                <line x1="121" y1="84" x2="121" y2="284"/>
+                <line x1="146" y1="84" x2="146" y2="284"/>
+                <line x1="171" y1="84" x2="171" y2="284"/>
+                <line x1="196" y1="84" x2="196" y2="284" class="hx-grid-major"/>
+                <line x1="221" y1="84" x2="221" y2="284"/>
+                <line x1="246" y1="84" x2="246" y2="284"/>
+                <line x1="271" y1="84" x2="271" y2="284"/>
+                <line x1="296" y1="84" x2="296" y2="284" class="hx-grid-major"/>
+                <line x1="321" y1="84" x2="321" y2="284"/>
+                <line x1="346" y1="84" x2="346" y2="284"/>
+                <line x1="371" y1="84" x2="371" y2="284"/>
+                <line x1="396" y1="84" x2="396" y2="284" class="hx-grid-major"/>
+                <line x1="421" y1="84" x2="421" y2="284"/>
+                <line x1="446" y1="84" x2="446" y2="284"/>
+                <line x1="471" y1="84" x2="471" y2="284"/>
+                <line x1="496" y1="84" x2="496" y2="284" class="hx-grid-major"/>
+                <line x1="96" y1="84" x2="96" y2="284" class="hx-grid-major"/>
+                <line x1="96" y1="124" x2="496" y2="124" class="hx-grid-row"/>
+                <line x1="96" y1="164" x2="496" y2="164" class="hx-grid-row"/>
+                <line x1="96" y1="204" x2="496" y2="204" class="hx-grid-row"/>
+                <line x1="96" y1="244" x2="496" y2="244" class="hx-grid-row"/>
+                <line x1="96" y1="84" x2="496" y2="84" class="hx-grid-row"/>
+                <line x1="96" y1="284" x2="496" y2="284" class="hx-grid-row"/>
+              </g>
+
+              <!-- 任务名 -->
+              <g class="hx-names">
+                <text x="88" y="108" text-anchor="end">准备</text>
+                <text x="88" y="148" text-anchor="end">桥架</text>
+                <text x="88" y="188" text-anchor="end">配管</text>
+                <text x="88" y="228" text-anchor="end">设备</text>
+                <text x="88" y="268" text-anchor="end">联调</text>
+              </g>
+
+              <!-- 逻辑关系 -->
+              <g class="hx-deps" stroke="currentColor" stroke-width="1.1" stroke-dasharray="3 3" stroke-linecap="round">
+                <path pathLength="100" d="M168 104 C 178 104, 168 144, 178 144"/>
+                <path pathLength="100" d="M288 144 C 300 144, 290 184, 302 184"/>
+                <path pathLength="100" d="M396 184 C 408 184, 400 224, 412 224"/>
+                <path pathLength="100" d="M448 224 C 454 224, 446 264, 452 264"/>
+              </g>
+
+              <!-- 任务条 -->
+              <g class="hx-bars">
+                <g class="hx-bar" style="--d:.55s">
+                  <rect x="96" y="94" width="72" height="20" rx="4" class="hx-bar-bg"/>
+                  <rect x="96" y="94" width="72" height="20" rx="4" class="hx-bar-fill"/>
+                </g>
+                <g class="hx-bar" style="--d:.65s">
+                  <rect x="178" y="134" width="110" height="20" rx="4" class="hx-bar-bg"/>
+                  <rect x="178" y="134" width="88" height="20" rx="4" class="hx-bar-fill"/>
+                </g>
+                <g class="hx-bar" style="--d:.75s">
+                  <rect x="302" y="174" width="94" height="20" rx="4" class="hx-bar-bg"/>
+                  <rect x="302" y="174" width="56" height="20" rx="4" class="hx-bar-fill"/>
+                </g>
+                <g class="hx-bar" style="--d:.85s">
+                  <rect x="404" y="214" width="44" height="20" rx="4" class="hx-bar-bg"/>
+                  <rect x="404" y="214" width="13" height="20" rx="4" class="hx-bar-fill"/>
+                </g>
+                <g class="hx-bar" style="--d:.95s">
+                  <rect x="452" y="254" width="44" height="20" rx="4" class="hx-bar-bg"/>
+                </g>
+              </g>
+
+              <!-- 今日 -->
+              <g class="hx-today">
+                <line x1="372" y1="78" x2="372" y2="284"/>
+                <circle cx="372" cy="78" r="2.8"/>
+                <text x="379" y="81">今日</text>
+              </g>
+
+              <g class="hx-axis hx-mono">
+                <text x="96" y="302" text-anchor="start">01</text>
+                <text x="196" y="302" text-anchor="middle">05</text>
+                <text x="296" y="302" text-anchor="middle">09</text>
+                <text x="396" y="302" text-anchor="middle">13</text>
+              </g>
+              <g class="hx-axis-legend">
+                <line x1="452" y1="299" x2="465" y2="299"/>
+                <text x="470" y="302">今日线</text>
+              </g>
+            </svg>
+          </figure>
+        </section>
+
+        <!-- ================= 两个工具 ================= -->
+        <section class="hx-tools" role="group" aria-label="选择工具">
+
+          <button type="button" class="hx-tool hx-in" style="--d:.5s" data-open="gantt">
+            <span class="hx-idx hx-mono">01</span>
+            <span class="hx-body">
+              <span class="hx-title-row">
+                <span class="hx-title">甘特网络图</span>
+                <span class="hx-kicker">横道排布 · 一屏编完</span>
+              </span>
+              <span class="hx-desc">拖动任务条改期，改工期拖两端，依赖自动连线；要核对逻辑时，一键整屏切到网络计划图。</span>
+              <span class="hx-tags">
+                <span>拖拽改期</span><span>依赖绕行</span><span>日 / 周 / 月</span><span>PNG 长图</span><span>PDF 分页</span>
+              </span>
+            </span>
+
+            <span class="hx-art" aria-hidden="true">
+              <svg viewBox="0 0 176 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <g stroke="currentColor" class="hx-art-grid">
+                  <line x1="0" y1="4" x2="0" y2="68"/>
+                  <line x1="44" y1="4" x2="44" y2="68"/>
+                  <line x1="88" y1="4" x2="88" y2="68"/>
+                  <line x1="132" y1="4" x2="132" y2="68"/>
+                </g>
+                <g class="hx-art-deps" stroke="currentColor" stroke-width="1" stroke-dasharray="3 2.5" stroke-linecap="round">
+                  <path d="M58 14 C 64 14, 54 35, 60 35"/>
+                  <path d="M108 35 C 116 35, 104 56, 110 56"/>
+                </g>
+                <g class="hx-art-bars">
+                  <rect x="4" y="10" width="54" height="9" rx="3"/>
+                  <rect x="60" y="31" width="48" height="9" rx="3" opacity=".78"/>
+                  <rect x="110" y="52" width="44" height="9" rx="3" opacity=".5"/>
+                </g>
+              </svg>
+            </span>
+
+            <span class="hx-go" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="4" y1="12" x2="19" y2="12"/><polyline points="13 6 19 12 13 18"/>
+              </svg>
+            </span>
+          </button>
+
+          <button type="button" class="hx-tool hx-tool--brass hx-in" style="--d:.6s" data-open="timescale">
+            <span class="hx-idx hx-mono">02</span>
+            <span class="hx-body">
+              <span class="hx-title-row">
+                <span class="hx-title">时标网络图</span>
+                <span class="hx-kicker">双代号 · 关键线路自动标红</span>
+              </span>
+              <span class="hx-desc">实箭线长度就是工期，波形线直接标出自由时差；时间参数表一次给全，A3 横向打印直接上墙。</span>
+              <span class="hx-tags">
+                <span>波形线</span><span>关键线路</span><span>ES / EF / LS / LF</span><span>专业筛选</span><span>A3 打印</span>
+              </span>
+            </span>
+
+            <span class="hx-art" aria-hidden="true">
+              <svg viewBox="0 0 176 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <marker id="hxArrAz" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
+                    <path d="M0 0.6 L7.2 4 L0 7.4 Z" fill="currentColor"/>
+                  </marker>
+                  <marker id="hxArrBr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
+                    <path d="M0 0.6 L7.2 4 L0 7.4 Z" fill="currentColor"/>
+                  </marker>
+                </defs>
+                <g class="hx-art-edges" stroke="currentColor" stroke-width="1.3" marker-end="url(#hxArrAz)">
+                  <path d="M19 36 L47 20"/>
+                  <path d="M19 36 L47 52"/>
+                  <path d="M57 52 L91 39"/>
+                </g>
+                <g class="hx-art-crit" stroke="currentColor" stroke-width="2">
+                  <path d="M57 20 L91 33" marker-end="url(#hxArrBr)"/>
+                  <path d="M99 36 L138 36" marker-end="url(#hxArrBr)"/>
+                </g>
+                <g class="hx-art-nodes" fill="currentColor">
+                  <circle cx="14" cy="36" r="3.6"/>
+                  <circle cx="52" cy="18" r="3.6"/>
+                  <circle cx="52" cy="54" r="3.6"/>
+                  <circle cx="96" cy="36" r="3.6"/>
+                  <circle cx="144" cy="36" r="3.6"/>
+                </g>
+              </svg>
+            </span>
+
+            <span class="hx-go" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="4" y1="12" x2="19" y2="12"/><polyline points="13 6 19 12 13 18"/>
+              </svg>
+            </span>
+          </button>
+
+        </section>
+
+        <!-- ================= 作者 / 页脚 ================= -->
+        <footer class="hx-foot hx-in" style="--d:.7s">
+          <div class="hx-author">
+            <span class="hx-avatar">宇</span>
+            <div class="hx-author-copy">
+              <span class="hx-author-line">
+                <b>宇哥</b>
+                <span>编制 / 维护</span>
+              </span>
+              <p>按现场交底的习惯整理，说明尽量口语化，施工队拿到就能照着做。用着不对，或者想加功能，直接说。</p>
+            </div>
+          </div>
+          <div class="hx-foot-note">
+            <span class="hx-mono">© 2026 宇哥 · 中国通号</span>
+            <span>数据只存在本机浏览器，换电脑或清缓存前请先导出备份</span>
+          </div>
+        </footer>
+
+      </div>
+    </div>
+
+</div>
+
+<!-- ########################## 应用区：两个工具二选一 ########################## -->
+<div id="app-view" hidden>
+  <div class="app-bar no-print">
+    <button type="button" class="app-back" id="btn-back" title="返回首页（Esc）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+      返回首页
+    </button>
+    <div class="app-name"><i></i><span id="app-title">甘特网络图</span></div>
+    <div class="app-bar-spacer"></div>
+    <div class="app-hint" id="app-hint"></div>
+  </div>
+
+  <div class="app-stage">
+
+    <!-- ---------- 工具一：甘特网络图（原 index.html） ---------- -->
+    <section id="gantt-app" class="app-pane" hidden>
+      <div id="gantt-dark-scope">
+        <div id="gantt-root"></div>
+      </div>
+    </section>
+
+    <!-- ---------- 工具二：时标网络图（原 时标网络图_v1.0.html，DOM 从下方模板克隆进来） ---------- -->
+    <section id="ts-app" class="app-pane" hidden></section>
+
+  </div>
+</div>
+
+<!-- ########################## 时标网络图的原始标记（模板，不参与渲染） ########################## -->
+<template id="ts-template">
+<div class="head">
+  <h1 id="ttl">双代号时标网络图</h1>
+  <div class="chart-name">双代号时标网络图</div>
+  <div class="meta" id="meta"></div>
+</div>
+
+<div class="toolbar">
+  <div class="grp">
+    <span class="lbl">时间刻度</span>
+    <button data-zoom="day" class="on">日</button>
+    <button data-zoom="week">周</button>
+    <button data-zoom="month">月</button>
+  </div>
+  <div class="grp">
+    <label><input type="checkbox" id="cbCrit" checked> 关键线路</label>
+    <label><input type="checkbox" id="cbWave" checked> 波形线</label>
+    <label><input type="checkbox" id="cbToday" checked> 今日线</label>
+  </div>
+  <div class="grp"><span class="lbl">专业</span><div class="chips" id="chips"></div></div>
+  <div class="grp right">
+    <button id="btnEdit" style="border-color:#1565c0;color:#1565c0;font-weight:600">✎ 编辑工序数据</button>
+    <button id="btnFit">适配窗口</button>
+    <button id="btnPrint">打印 / 导出</button>
+  </div>
+</div>
+
+<div class="chart-wrap" id="wrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div class="hint">提示：单击任一工作可高亮其紧前、紧后链；滚轮缩放，横向拖拽查看。红色为关键线路，橙色波形线为自由时差。</div>
+
+<div class="legend">
+  <span><i class="lg-line" style="border-top-color:#455a64"></i>实箭线 = 工作（长度 ∝ 工期）</span>
+  <span><i class="lg-line" style="border-top-color:#d32f2f;border-top-width:3px"></i>关键线路（全程无波形线）</span>
+  <span><i class="lg-line" style="border-top-color:#ffa000"></i><svg class="lg-wave" viewBox="0 0 34 8"><polyline points="0,4 4,1 8,7 12,1 16,7 20,1 24,7 28,1 34,4" fill="none" stroke="#ffa000" stroke-width="1.4"/></svg>波形线 = 自由时差 FF</span>
+  <span><i class="lg-line" style="border-top-color:#90a4ae;border-top-style:dashed"></i>虚箭线 = 逻辑关系（不占时间）</span>
+  <span><svg class="lg-wave" viewBox="0 0 16 12"><path d="M8 1 L13 6 L8 11 L3 6 Z" fill="#212121"/></svg>里程碑</span>
+  <span><span style="display:inline-block;width:11px;height:11px;border:1.6px solid #212121;border-radius:50%;background:#fff"></span>事件节点（编号）</span>
+  <span><i class="lg-line" style="border-top-color:#2e7d32;border-top-style:dashed"></i>今日线</span>
+</div>
+
+<h3 class="sec-title">网络计划时间参数表</h3>
+<div class="tbl-wrap">
+  <table>
+    <colgroup>
+      <col style="width:4%">
+      <col style="width:17%">
+      <col style="width:5%">
+      <col style="width:7%">
+      <col style="width:7%">
+      <col style="width:7%">
+      <col style="width:4.5%">
+      <col style="width:6.2%"><col style="width:6.2%"><col style="width:6.2%">
+      <col style="width:6.2%"><col style="width:6.2%"><col style="width:6.2%">
+      <col style="width:5.2%">
+    </colgroup>
+    <thead><tr>
+      <th>节点</th><th>工作名称</th><th>专业</th><th>班组</th>
+      <th class="num">开始时间</th><th class="num">结束时间</th>
+      <th class="num">工期</th>
+      <th class="num">最早开始</th><th class="num">最早完成</th>
+      <th class="num">最迟开始</th><th class="num">最迟完成</th>
+      <th class="num">总时差</th><th class="num">自由时差</th>
+      <th>关键</th>
+    </tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<div id="tip"></div>
+
+<!-- ===================== 工序数据编辑 ===================== -->
+<div class="modal" id="modal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <b>工序数据编辑</b>
+      <span class="edit-err" id="editErr"></span>
+      <span class="sp"></span>
+      <button id="btnClose">关闭</button>
+    </div>
+
+    <div class="modal-proj">
+      <label>工程名称 <input type="text" id="inpName"></label>
+      <label>开工日期 <input type="date" id="inpDate"></label>
+      <label>日历 <select id="inpCal">
+        <option value="workday">工作日（跳过周末）</option>
+        <option value="calendar">日历天（含周末）</option>
+      </select></label>
+    </div>
+
+    <div class="modal-body">
+      <table id="editTable">
+        <thead><tr>
+          <th style="width:30px"></th>
+          <th style="width:44px">工序号</th>
+          <th>工作名称</th>
+          <th style="width:110px">开始时间</th>
+          <th style="width:110px">结束时间</th>
+          <th style="width:64px">工期(天)</th>
+          <th style="width:100px">紧前工序</th>
+          <th style="width:88px">专业</th>
+          <th style="width:106px">作业班组</th>
+          <th style="width:148px">备注</th>
+          <th style="width:72px">操作</th>
+        </tr></thead>
+        <tbody id="editBody"></tbody>
+      </table>
+    </div>
+
+    <div class="paste-area" id="pasteArea">
+      <p class="ph">
+        从 Excel 复制「名称 / 工期 / 紧前 / 专业 / 班组 / 备注」列后粘贴到下方（Tab 分隔，一行一道工序，后几列可省略）。<br>
+        紧前工序填工序号，多个用 <code>+</code> 连接，例如 <code>1+2</code>；留空表示无紧前。工期填 <code>0</code> 表示里程碑。
+      </p>
+      <textarea id="pasteText" placeholder="桥架安装（站厅层）	6	1&#10;桥架安装（站台层）	8	1&#10;机柜就位及配线	4	2+3"></textarea>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button id="btnPasteApply">解析并替换全部工序</button>
+        <button id="btnPasteCancel">取消</button>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button id="btnAdd">+ 新增工序</button>
+      <button id="btnPaste">批量粘贴</button>
+      <button id="btnImport">导入 JSON</button>
+      <button id="btnExport">导出 JSON</button>
+      <button id="btnReset">恢复示例数据</button>
+      <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
+      <span class="tip" id="saveTip">修改实时重算并自动保存到本机</span>
+    </div>
+  </div>
+</div>
+</template>
+
+<!-- ================= 时标网络图脚本（按需挂载） ================= -->
+<script>
+  // 合并成单页后：点首页卡片进入时才克隆 DOM 并初始化（原脚本原样包在函数里）
+  window.__mountTimescaleApp = function () {
+    var host = document.getElementById('ts-app');
+    if (!host || host.childElementCount) return;
+    var tpl = document.getElementById('ts-template');
+    if (!tpl) return;
+    host.appendChild(tpl.content.cloneNode(true));
+
+    
+    "use strict";
+    
+    /* ============================================================
+       一、数据区（只改这里即可复用）
+       ============================================================ */
+    
+    /* 版本号：每次修改本文件都要递增（约定 +0.1），并同步重命名文件
+       —— 页面右上角显示的就是这个值 */
+    const APP_VERSION = "v1.0";
+    
+    const NETWORK = {
+      project: {
+        name: "轨道交通1号线支线工程机电设备安装工程Ⅰ标段",
+        subtitle: "双代号时标网络计划 · 施工技术交底",
+        startDate: "2026-10-12",   // 起始日期
+        calendar: "workday",       // "calendar" 日历天 | "workday" 工作日
+        holidays: []               // 例：["2026-01-01"]
+      },
+      tasks: [
+        { id:"1",  name:"土建及装修移交",               dur:0, pred:[],            disc:"土建", crew:"项目部",     note:"移交单需监理、业主签认后方可进场" },
+        { id:"2",  name:"桥架安装（站厅层）",           dur:6, pred:["1"],         disc:"BAS",  crew:"电工作业1班", note:"与装修吊顶标高冲突处需现场确认" },
+        { id:"3",  name:"桥架安装（站台层）",           dur:8, pred:["1"],         disc:"BAS",  crew:"电工作业1班" },
+        { id:"4",  name:"门禁管线预埋",                 dur:5, pred:["1"],         disc:"门禁", crew:"电工作业2班", note:"须在砌筑墙体施工前完成，避免二次开凿" },
+        { id:"5",  name:"BAS 线缆敷设",                 dur:7, pred:["2"],         disc:"BAS",  crew:"电工作业1班" },
+        { id:"6",  name:"机柜就位及配线",               dur:4, pred:["2","3"],     disc:"BAS",  crew:"电工作业1班", note:"机柜基础槽钢需提前预埋" },
+        { id:"7",  name:"门禁线缆敷设",                 dur:6, pred:["4"],         disc:"门禁", crew:"电工作业2班" },
+        { id:"8",  name:"前端设备安装（传感器/执行器）", dur:8, pred:["5"],         disc:"BAS",  crew:"自控作业班", note:"安装位置以最终装修完成面为准" },
+        { id:"9",  name:"门禁设备安装（读卡器/锁具）",   dur:7, pred:["7"],         disc:"门禁", crew:"电工作业2班" },
+        { id:"10", name:"线缆端接与校线",               dur:5, pred:["6","8","9"], disc:"BAS",  crew:"自控作业班", note:"端接后须逐点校线并记录，报监理查验" },
+        { id:"11", name:"BAS 单体调试",                 dur:6, pred:["10"],        disc:"BAS",  crew:"调试组" },
+        { id:"12", name:"门禁单体调试",                 dur:4, pred:["10"],        disc:"门禁", crew:"调试组" },
+        { id:"13", name:"与 FAS / 环控接口调试",        dur:5, pred:["11"],        disc:"FAS",  crew:"调试组",     note:"需 FAS 厂家、环控厂家同时到场配合" },
+        { id:"14", name:"系统联调（BAS + 门禁）",       dur:4, pred:["13","12"],   disc:"BAS",  crew:"调试组" },
+        { id:"15", name:"预验收",                       dur:0, pred:["14"],        disc:"土建", crew:"项目部",     note:"报监理、业主预验收，整改闭环后转正式验收" }
+      ]
+    };
+    
+    const DISC_COLOR = {
+      "土建":"#757575", "砌筑":"#8d6e63", "装修":"#ad1457",
+      "通风":"#00838f", "给排水":"#2e7d32", "动照":"#ef6c00",
+      "BAS":"#1565c0", "门禁":"#6a1b9a", "FAS":"#c62828"
+    };
+    const DISC_ORDER = ["土建","砌筑","装修","通风","给排水","动照","BAS","门禁","FAS"];
+    /* 旧数据里的专业名归一化，避免历史存档加载后变成未知专业 */
+    const DISC_ALIAS = { "动力照明": "动照" };
+    
+    /* 当前使用的数据：可在页面内编辑，改动自动存到浏览器本机 */
+    let DATA = JSON.parse(JSON.stringify(NETWORK));
+    
+    /* ============================================================
+       二、工具函数
+       ============================================================ */
+    function parseDate(s){
+      const p = String(s).split("-").map(Number);
+      return new Date(p[0], p[1]-1, p[2]);
+    }
+    function addDays(d, n){
+      const x = new Date(d.getTime());
+      x.setDate(x.getDate() + n);
+      return x;
+    }
+    function fmtMD(d){
+      return String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+    }
+    function fmtYMD(d){
+      return d.getFullYear() + "-" + fmtMD(d);
+    }
+    function esc(s){
+      return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+    }
+    function round1(n){ return Math.round(n * 10) / 10; }
+    
+    /* 估算文字宽度：中日韩字符按 1em，ASCII 按 0.56em */
+    function textW(s, fs){
+      let w = 0;
+      for (let i = 0; i < s.length; i++){
+        w += s.charCodeAt(i) < 0x2e80 ? fs * 0.56 : fs;
+      }
+      return w;
+    }
+    
+    /* 日历映射：返回 dates[i] = 第 i 个工作日（或日历天）的日期 */
+    function buildCalendar(project, totalDays){
+      const holidays = new Set(project.holidays || []);
+      const workdayMode = project.calendar === "workday";
+      const isOk = d => {
+        if (!workdayMode) return true;
+        const w = d.getDay();
+        return w !== 0 && w !== 6 && !holidays.has(fmtYMD(d));
+      };
+      const dates = [];
+      let cur = parseDate(project.startDate);
+      let guard = 0;
+      while (!isOk(cur) && guard++ < 400) cur = addDays(cur, 1);
+      dates.push(new Date(cur));
+      guard = 0;
+      while (dates.length <= totalDays + 1 && guard++ < 5000){
+        cur = addDays(cur, 1);
+        if (isOk(cur)) dates.push(new Date(cur));
+      }
+      return dates;
+    }
+    
+    /* 日期表缓存，避免每敲一个字都重建 900 天日历 */
+    let calCache = { key: "", dates: null };
+    function getCalendar(project, count){
+      const key = (project.startDate || "") + "|" + (project.calendar || "calendar") + "|" +
+                  ((project.holidays || []).join(",")) + "|" + count;
+      if (calCache.key === key) return calCache.dates;
+      const d = buildCalendar(project, count);
+      calCache = { key: key, dates: d };
+      return d;
+    }
+    
+    /* 在给定日期表里取第一个 >= 目标日期的索引（工作日模式下遇周末自动顺延） */
+    function dayIndexOfIn(dates, d){
+      const t = d.getTime();
+      for (let i = 0; i < dates.length; i++){
+        if (dates[i].getTime() >= t) return i;
+      }
+      return dates.length - 1;
+    }
+    
+    /* ============================================================
+       三、CPM 关键路径法
+       ============================================================ */
+    function computeCPM(tasks){
+      const byId = {};
+      tasks.forEach(t => {
+        byId[t.id] = Object.assign({}, t, { pred: (t.pred || []).slice(), succ: [] });
+      });
+      Object.keys(byId).forEach(id => {
+        byId[id].pred.forEach(p => {
+          if (!byId[p]) throw new Error("工序 " + id + " 的紧前工作 “" + p + "” 不存在");
+          byId[p].succ.push(id);
+        });
+      });
+    
+      // 拓扑排序（Kahn）
+      const indeg = {};
+      Object.keys(byId).forEach(id => indeg[id] = byId[id].pred.length);
+      const queue = Object.keys(byId).filter(id => indeg[id] === 0);
+      const order = [];
+      while (queue.length){
+        const id = queue.shift();
+        order.push(id);
+        byId[id].succ.forEach(s => { if (--indeg[s] === 0) queue.push(s); });
+      }
+      if (order.length !== tasks.length){
+        const bad = Object.keys(byId).filter(id => indeg[id] > 0);
+        throw new Error("工序逻辑存在循环依赖（涉及 " + bad.length + " 项：" +
+          bad.slice(0, 6).join("、") + (bad.length > 6 ? " 等" : "") + "），请检查紧前关系");
+      }
+    
+      // 正推（含“手动指定开始日期”约束：取紧前完成时间与指定日期的较大者，即不早于）
+      order.forEach(id => {
+        const t = byId[id];
+        let base = t.pred.length ? Math.max.apply(null, t.pred.map(p => byId[p].EF)) : 0;
+        if (t.estartDay != null && t.estartDay > base) base = t.estartDay;
+        t.ES = base;
+        t.EF = t.ES + t.dur;
+      });
+      const total = Math.max.apply(null, order.map(id => byId[id].EF));
+    
+      // 逆推
+      order.slice().reverse().forEach(id => {
+        const t = byId[id];
+        t.LF = t.succ.length ? Math.min.apply(null, t.succ.map(s => byId[s].LS)) : total;
+        t.LS = t.LF - t.dur;
+        t.TF = t.LS - t.ES;
+        t.FF = t.succ.length
+          ? Math.min.apply(null, t.succ.map(s => byId[s].ES)) - t.EF
+          : t.TF;
+        t.critical = Math.abs(t.TF) < 1e-9;
+      });
+    
+      return { byId, order, total };
+    }
+    
+    /* ============================================================
+       四、布局（时间定位 + 分层）
+       ============================================================ */
+    function layout(model){
+      const { byId, order } = model;
+      order.forEach(id => {
+        const t = byId[id];
+        t.layer = t.pred.length
+          ? Math.max.apply(null, t.pred.map(p => byId[p].layer)) + 1
+          : 0;
+      });
+      const layers = [];
+      order.forEach(id => {
+        const t = byId[id];
+        (layers[t.layer] || (layers[t.layer] = [])).push(id);
+      });
+    
+      // 每个工序独占一行；行序 = 编辑界面的工序顺序（用户可拖动调整）
+      model.tasks.forEach((t, i) => { t.row = i; });
+      model.rowCount = model.tasks.length;
+    
+      // 事件节点：仅完成事件参与编号，保证编号连续；起点以实心圆点表示
+      const nodeMap = new Map();
+      const nodes = [];
+      function getNode(day, r){
+        const k = day + "|" + r;
+        if (!nodeMap.has(k)){
+          const n = { day, row: r, no: 0 };
+          nodeMap.set(k, n);
+          nodes.push(n);
+        }
+        return nodeMap.get(k);
+      }
+      model.tasks.forEach(t => {
+        t.endNode = getNode(t.dur === 0 ? t.ES : t.EF + t.FF, t.row);
+      });
+      nodes.sort((a, b) => a.day - b.day || a.row - b.row);
+      nodes.forEach((n, i) => n.no = i + 1);
+      model.nodes = nodes;
+    }
+    
+    /* ============================================================
+       五、构建模型
+       ============================================================ */
+    function buildModel(data){
+      // 日期表与总工期解耦，固定生成足够长的范围，供“手动指定开始日期”换算
+      const dates = getCalendar(data.project, 900);
+    
+      // 把手动指定的开始日期换算成工作日序号
+      const tasksIn = data.tasks.map(t => {
+        const c = Object.assign({}, t);
+        c.estartDay = t.estartDate ? dayIndexOfIn(dates, parseDate(t.estartDate)) : null;
+        if (c.estartDay != null && c.estartDay < 0) c.estartDay = null;
+        return c;
+      });
+    
+      const cpm = computeCPM(tasksIn);
+      // 显示顺序 = 数据顺序（可在编辑界面拖动调整），不再是拓扑序
+      const tasks = tasksIn.map(t => cpm.byId[t.id]);
+      const model = { byId: cpm.byId, order: cpm.order, total: cpm.total, tasks };
+      model.dates = dates;
+      layout(model);
+    
+      // 今日线位置
+      const today = new Date(); today.setHours(0,0,0,0);
+      let idx = -1;
+      for (let i = 0; i <= cpm.total; i++){
+        if (model.dates[i] && model.dates[i].getTime() >= today.getTime()){ idx = i; break; }
+      }
+      model.todayDay = (idx >= 0 && idx <= cpm.total) ? idx : null;
+      return model;
+    }
+    
+    /* ============================================================
+       六、状态
+       ============================================================ */
+    const state = {
+      dayWidth: 32,
+      showCritical: true,
+      showWave: true,
+      showToday: true,
+      discFilter: new Set(Object.keys(DISC_COLOR)),
+      selected: null,
+      focusSet: null
+    };
+    
+    /* 相对日期：第 day 天的日历日期 */
+    function dayDate(d){
+      const arr = model.dates;
+      const i = Math.max(0, Math.min(arr.length - 1, Math.round(d)));
+      return arr[i];
+    }
+    
+    /* ============================================================
+       七、波形线路径
+       ============================================================ */
+    function wavePath(x1, x2, y, amp, step){
+      amp = amp || 3.2; step = step || 4;
+      if (x2 - x1 < 3) return "M " + x1 + " " + y + " L " + x2 + " " + y;
+      let d = "M " + x1 + " " + y;
+      let x = x1, up = -1;
+      while (x + step < x2 - 0.5){
+        x += step;
+        d += " L " + round1(x) + " " + round1(y + up * amp);
+        up *= -1;
+      }
+      d += " L " + round1(x2) + " " + y;
+      return d;
+    }
+    
+    /* ============================================================
+       八、渲染 SVG
+       ============================================================ */
+    const SVG = document.getElementById("svg");
+    let model = null;
+    
+    function isDim(t){
+      // 未知专业（导入数据里的自定义值）不做淡化处理，避免图上看不见
+      if (DISC_COLOR[t.disc] && !state.discFilter.has(t.disc)) return true;
+      if (state.selected && state.focusSet && !state.focusSet.has(t.id)) return true;
+      return false;
+    }
+    
+    function render(){
+      const ROW = 46, AXIS = 58, PAD_L = 48, TOP = 18, NODE_R = 11;
+      const dw = state.dayWidth;
+      const yOf = r => AXIS + TOP + r * ROW + ROW / 2;
+      const xOf = d => PAD_L + d * dw;
+      const W = Math.max(780, xOf(model.total) + 130);
+      const bottomTop = yOf(model.rowCount - 1) + ROW / 2 + 22;
+      const H = bottomTop + 46;
+    
+      const P = [];
+      P.push('<defs>');
+      P.push('<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#455a64"/></marker>');
+      P.push('<marker id="arc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#d32f2f"/></marker>');
+      P.push('<marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#90a4ae"/></marker>');
+      P.push('<marker id="argc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#d32f2f"/></marker>');
+      P.push('</defs>');
+    
+      /* ---------- 背景 ---------- */
+      P.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#ffffff"/>');
+    
+      /* ---------- 顶部时间轴 ---------- */
+      P.push('<rect x="0" y="0" width="' + W + '" height="' + AXIS + '" fill="#f5f5f5"/>');
+      P.push('<line x1="0" y1="' + AXIS + '" x2="' + W + '" y2="' + AXIS + '" stroke="#bdbdbd" stroke-width="1"/>');
+    
+      const step = dw >= 44 ? 1 : dw >= 26 ? 5 : dw >= 15 ? 7 : 10;
+    
+      // 主刻度集合（末尾总工期刻度若与前一主刻度过近则省略，避免日期标签挤压）
+      const majorSet = new Set();
+      for (let d = 0; d <= model.total; d += step) majorSet.add(d);
+      const lastMajor = Math.max.apply(null, Array.from(majorSet));
+      if (lastMajor !== model.total && model.total - lastMajor < Math.max(1, step * 0.6)){
+        majorSet.delete(lastMajor);   // 末端刻度与总工期太近，让位给总工期
+      }
+      majorSet.add(model.total);
+    
+      for (let d = 0; d <= model.total; d++){
+        const x = xOf(d);
+        const major = majorSet.has(d);
+        // 网格
+        P.push('<line x1="' + round1(x) + '" y1="' + AXIS + '" x2="' + round1(x) + '" y2="' + bottomTop +
+          '" stroke="' + (major ? "#dcdcdc" : "#efefef") + '" stroke-width="1"/>');
+        if (major){
+          const dt = dayDate(d);
+          P.push('<line x1="' + round1(x) + '" y1="' + (AXIS - 9) + '" x2="' + round1(x) + '" y2="' + AXIS + '" stroke="#9e9e9e"/>');
+          P.push('<text class="ax-date" x="' + round1(x) + '" y="23" text-anchor="middle">' + fmtMD(dt) + '</text>');
+          P.push('<text class="ax-day" x="' + round1(x) + '" y="41" text-anchor="middle">D' + d + '</text>');
+        }
+      }
+    
+      /* ---------- 今日线 ---------- */
+      if (state.showToday && model.todayDay != null){
+        const x = xOf(model.todayDay);
+        P.push('<line x1="' + round1(x) + '" y1="' + AXIS + '" x2="' + round1(x) + '" y2="' + bottomTop +
+          '" stroke="#2e7d32" stroke-width="1.6" stroke-dasharray="7 4"/>');
+        P.push('<rect x="' + round1(x - 24) + '" y="' + (AXIS + 5) + '" width="48" height="17" rx="3" fill="#2e7d32"/>');
+        P.push('<text x="' + round1(x) + '" y="' + (AXIS + 17) + '" text-anchor="middle" font-size="10.5" fill="#ffffff" font-family="var(--font)">今日</text>');
+      }
+    
+      /* ---------- 依赖连线（虚箭线）---------- */
+      model.tasks.forEach(t => {
+        t.pred.forEach(pid => {
+          const p = model.byId[pid];
+          const px = xOf(p.dur === 0 ? p.ES : p.EF + p.FF);
+          const py = yOf(p.row);
+          const tx = xOf(t.ES);
+          const ty = yOf(t.row);
+          const bothCrit = state.showCritical && p.critical && t.critical && p.FF < 1e-9;
+          const color = bothCrit ? "#d32f2f" : "#90a4ae";
+          const wid = bothCrit ? 2 : 1.2;
+          const dash = bothCrit ? "7 3.5" : "4 3";
+          const dimCls = (isDim(t) || isDim(p)) ? " dim" : "";
+          const needH = px < tx - 0.5;
+          const mk = bothCrit ? "url(#argc)" : "url(#arg)";
+    
+          if (Math.abs(py - ty) > 0.5){
+            const y1 = py + (ty > py ? NODE_R : -NODE_R);
+            const y2 = needH ? ty : ty - 4;
+            if ((ty > py ? y2 - y1 : y1 - y2) > 2){
+              P.push('<line class="dep' + dimCls + '" x1="' + round1(px) + '" y1="' + round1(y1) +
+                '" x2="' + round1(px) + '" y2="' + round1(y2) +
+                '" stroke="' + color + '" stroke-width="' + wid + '" stroke-dasharray="' + dash +
+                '"' + (needH ? "" : ' marker-end="' + mk + '"') + '/>');
+            }
+          }
+          if (needH){
+            P.push('<line class="dep' + dimCls + '" x1="' + round1(px) + '" y1="' + round1(ty) +
+              '" x2="' + round1(tx - 5) + '" y2="' + round1(ty) +
+              '" stroke="' + color + '" stroke-width="' + wid + '" stroke-dasharray="' + dash +
+              '" marker-end="' + mk + '"/>');
+          }
+        });
+      });
+    
+      /* ---------- 工作箭线 ---------- */
+      model.tasks.forEach(t => {
+        const y = yOf(t.row);
+        const x1 = xOf(t.ES), x2 = xOf(t.EF);
+        const endX = xOf(t.EF + t.FF);
+        const dimCls = isDim(t) ? " dim" : "";
+        const crit = state.showCritical && t.critical;
+        const stroke = crit ? "#d32f2f" : "#455a64";
+        const sw = crit ? 2.5 : 1.5;
+        const mk = crit ? "url(#arc)" : "url(#ar)";
+    
+        /* 里程碑：菱形 */
+        if (t.dur === 0){
+          const s = 10;
+          P.push('<path class="task' + dimCls + '" data-id="' + t.id + '" d="M ' + round1(x1) + ' ' + round1(y - s) +
+            ' L ' + round1(x1 + s) + ' ' + round1(y) + ' L ' + round1(x1) + ' ' + round1(y + s) +
+            ' L ' + round1(x1 - s) + ' ' + round1(y) + ' Z" fill="' + (crit ? "#d32f2f" : "#212121") +
+            '" stroke="' + (crit ? "#d32f2f" : "#212121") + '" stroke-width="1.6"/>');
+          P.push('<text class="node-no' + dimCls + '" x="' + round1(x1 - 14) + '" y="' + round1(y + 4) +
+            '" text-anchor="end" fill="' + (crit ? "#d32f2f" : "#616161") + '">' + t.endNode.no + '</text>');
+          // 名称放在菱形右侧：专业标签 + 名称，垂直居中
+          if (dw >= 12){
+            const dc = DISC_COLOR[t.disc] || "#757575";
+            const lw = textW(t.disc, 9) + 11;
+            const lx = x1 + s + 10;
+            P.push('<rect class="task' + dimCls + '" data-id="' + t.id + '" x="' + round1(lx) +
+              '" y="' + round1(y - 6) + '" width="' + round1(lw) + '" height="15" rx="2.5" fill="' + dc + '"/>');
+            P.push('<text x="' + round1(lx + lw / 2) + '" y="' + round1(y + 5) +
+              '" text-anchor="middle" font-size="9" fill="#ffffff" font-weight="600" font-family="var(--font)" pointer-events="none">' +
+              esc(t.disc) + '</text>');
+            P.push('<text class="task-name task' + dimCls + '" data-id="' + t.id +
+              '" x="' + round1(lx + lw + 6) + '" y="' + round1(y + 5) +
+              '" font-size="11.5">' + esc(t.name) + '</text>');
+          }
+          return;
+        }
+    
+        /* 起始点 */
+        P.push('<circle class="' + (dimCls ? "dim" : "") + '" cx="' + round1(x1) + '" cy="' + round1(y) +
+          '" r="3.6" fill="' + stroke + '"/>');
+    
+        /* 实箭线 */
+        const hasFF = t.FF > 1e-9;
+        const lineEnd = hasFF ? x2 : endX - NODE_R;
+        P.push('<line class="task' + dimCls + '" data-id="' + t.id + '" x1="' + round1(x1 + 4) + '" y1="' + round1(y) +
+          '" x2="' + round1(lineEnd - 1) + '" y2="' + round1(y) +
+          '" stroke="' + stroke + '" stroke-width="' + sw + '" marker-end="' + mk + '"/>');
+    
+        /* 波形线（自由时差） */
+        if (hasFF){
+          if (state.showWave){
+            P.push('<path class="' + (dimCls ? "dim" : "") + '" d="' + wavePath(x2 + 1, endX - NODE_R, y) +
+              '" fill="none" stroke="' + (crit ? "#d32f2f" : "#ffa000") + '" stroke-width="1.4"/>');
+          } else {
+            P.push('<line class="' + (dimCls ? "dim" : "") + '" x1="' + round1(x2) + '" y1="' + round1(y) +
+              '" x2="' + round1(endX - NODE_R) + '" y2="' + round1(y) + '" stroke="#e0e0e0" stroke-dasharray="4 3"/>');
+          }
+        }
+    
+        /* 事件节点 */
+        P.push('<circle class="' + (dimCls ? "dim" : "") + '" cx="' + round1(endX) + '" cy="' + round1(y) +
+          '" r="' + NODE_R + '" fill="#ffffff" stroke="' + (crit ? "#d32f2f" : "#212121") +
+          '" stroke-width="1.6"/>');
+        P.push('<text class="node-no' + dimCls + '" x="' + round1(endX) + '" y="' + round1(y + 3.5) +
+          '" text-anchor="middle" fill="' + (crit ? "#d32f2f" : "#212121") + '">' + t.endNode.no + '</text>');
+    
+        /* 工作名称（前置专业标签）+ 工期 */
+        if (dw >= 12){
+          const avail = Math.max(24, lineEnd - x1 - 8);
+          const nameX = (x1 + lineEnd) / 2;
+          const discColor = DISC_COLOR[t.disc] || "#757575";
+          const LFS = 9;
+          const labelW = textW(t.disc, LFS) + 11;
+          const gapL = 6;
+    
+          // 名称可用宽度：放得下标签就扣掉标签宽，不足则只显示名称
+          let showLabel = true;
+          let availName = avail - labelW - gapL;
+          if (availName < 46){ showLabel = false; availName = avail; }
+          // 名称在最小字号下仍塞不进标签留下的空间 → 放弃标签，优先保证名称完整
+          if (showLabel && t.name.length * 8.5 > availName && t.name.length * 8.5 <= avail){
+            showLabel = false;
+            availName = avail;
+          }
+    
+          let fs = 12;
+          const est = t.name.length * 12;
+          if (est > availName) fs = Math.max(8, 12 * availName / est);
+          let nm = t.name;
+          const maxCh = Math.max(1, Math.floor(availName / fs));
+          if (nm.length > maxCh) nm = nm.slice(0, Math.max(1, maxCh - 1)) + "…";
+    
+          const nameW = textW(nm, fs);
+          const totalW = (showLabel ? labelW + gapL : 0) + nameW;
+          const startX = nameX - totalW / 2;
+    
+          if (showLabel){
+            P.push('<rect class="task' + dimCls + '" data-id="' + t.id + '" x="' + round1(startX) +
+              '" y="' + round1(y - 21) + '" width="' + round1(labelW) + '" height="15" rx="2.5" fill="' + discColor + '"/>');
+            P.push('<text x="' + round1(startX + labelW / 2) + '" y="' + round1(y - 10) +
+              '" text-anchor="middle" font-size="9" fill="#ffffff" font-weight="600" font-family="var(--font)" pointer-events="none">' +
+              esc(t.disc) + '</text>');
+          }
+          P.push('<text class="task-name task' + dimCls + '" data-id="' + t.id +
+            '" x="' + round1(startX + (showLabel ? labelW + gapL : 0)) + '" y="' + round1(y - 10) +
+            '" text-anchor="start" font-size="' + round1(fs) + '">' + esc(nm) + '</text>');
+          P.push('<text class="task-dur' + dimCls + '" x="' + round1(nameX) + '" y="' + round1(y + 17) +
+            '" text-anchor="middle" font-size="10">' + t.dur + 'd</text>');
+        }
+      });
+    
+      /* ---------- 底部时间轴 ---------- */
+      P.push('<rect x="0" y="' + bottomTop + '" width="' + W + '" height="' + (H - bottomTop) + '" fill="#f5f5f5"/>');
+      P.push('<line x1="0" y1="' + bottomTop + '" x2="' + W + '" y2="' + bottomTop + '" stroke="#bdbdbd"/>');
+      Array.from(majorSet).sort((a, b) => a - b).forEach(d => {
+        const x = xOf(d);
+        P.push('<line x1="' + round1(x) + '" y1="' + bottomTop + '" x2="' + round1(x) + '" y2="' + (bottomTop + 9) + '" stroke="#9e9e9e"/>');
+        P.push('<text class="ax-date" x="' + round1(x) + '" y="' + (bottomTop + 24) + '" text-anchor="middle">' + fmtMD(dayDate(d)) + '</text>');
+      });
+      // 总工期标注
+      P.push('<text x="' + round1(xOf(model.total)) + '" y="' + (bottomTop + 39) +
+        '" text-anchor="end" font-size="11" fill="#616161" font-family="var(--font)">总工期 ' + model.total + ' 个' +
+        (DATA.project.calendar === "workday" ? "工作日" : "日历天") + '</text>');
+    
+      SVG.setAttribute("width", W);
+      SVG.setAttribute("height", H);
+      SVG.setAttribute("viewBox", "0 0 " + W + " " + H);
+      SVG.innerHTML = P.join("");
+    
+      bindSvgEvents();
+    }
+    
+    /* ============================================================
+       九、SVG 交互
+       ============================================================ */
+    function bindSvgEvents(){
+      const tip = document.getElementById("tip");
+      SVG.querySelectorAll(".task").forEach(el => {
+        el.addEventListener("mousemove", ev => {
+          const t = model.byId[el.getAttribute("data-id")];
+          if (!t) return;
+          const s = dayDate(t.ES);
+          const e = t.dur > 0 ? dayDate(t.EF - 1) : s;
+          tip.innerHTML =
+            '<div class="t-name">' + esc(t.name) + '</div>' +
+            '<div class="t-row">专业：<b>' + esc(t.disc) + '</b>　班组：<b>' + esc(t.crew || "—") + '</b></div>' +
+            '<div class="t-row">工期：<b>' + t.dur + ' 天</b>　' + (t.dur > 0 ? '计划：<b>' + fmtYMD(s) + ' → ' + fmtYMD(e) + '</b>' : '里程碑节点') + '</div>' +
+            '<div class="t-row">最早开始 <b>' + t.ES + '</b>　最早完成 <b>' + t.EF + '</b></div>' +
+            '<div class="t-row">最迟开始 <b>' + t.LS + '</b>　最迟完成 <b>' + t.LF + '</b></div>' +
+            '<div class="t-row">总时差 <b>' + t.TF + '</b>　自由时差 <b>' + t.FF + '</b></div>' +
+            '<div class="t-row">紧前：<b>' + (t.pred.length ? t.pred.join("、") : "—") + '</b>　紧后：<b>' + (t.succ.length ? t.succ.join("、") : "—") + '</b></div>' +
+            (t.critical ? '<div class="t-crit">★ 关键工作</div>' : '') +
+            (t.note ? '<div class="t-note">备注：' + esc(t.note) + '</div>' : '');
+          tip.style.display = "block";
+          const pad = 14;
+          let left = ev.clientX + pad, top = ev.clientY + pad;
+          const r = tip.getBoundingClientRect();
+          if (left + r.width > window.innerWidth - 8) left = ev.clientX - r.width - pad;
+          if (top + r.height > window.innerHeight - 8) top = ev.clientY - r.height - pad;
+          tip.style.left = left + "px";
+          tip.style.top = top + "px";
+        });
+        el.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+        el.addEventListener("click", ev => {
+          ev.stopPropagation();
+          selectTask(el.getAttribute("data-id"));
+        });
+      });
+    }
+    
+    function buildFocusSet(id){
+      const set = new Set([id]);
+      // 上溯
+      const up = [id];
+      while (up.length){
+        const cur = model.byId[up.pop()];
+        cur.pred.forEach(p => { if (!set.has(p)){ set.add(p); up.push(p); } });
+      }
+      // 下溯
+      const down = [id];
+      while (down.length){
+        const cur = model.byId[down.pop()];
+        cur.succ.forEach(s => { if (!set.has(s)){ set.add(s); down.push(s); } });
+      }
+      return set;
+    }
+    
+    function selectTask(id){
+      if (state.selected === id){
+        state.selected = null; state.focusSet = null;
+      } else {
+        state.selected = id;
+        state.focusSet = buildFocusSet(id);
+      }
+      render();
+      renderTable();
+    }
+    
+    /* ============================================================
+       十、表格
+       ============================================================ */
+    function renderTable(){
+      const tb = document.getElementById("tbody");
+      const rows = [];
+      const list = model.tasks.slice().sort((a, b) => a.row - b.row);
+      list.forEach(t => {
+        if (!state.discFilter.has(t.disc)) return;
+        const color = DISC_COLOR[t.disc] || "#757575";
+        const sel = state.selected === t.id ? " sel" : "";
+        rows.push('<tr class="' + (t.critical ? "crit" : "") + sel + '" data-id="' + t.id + '">' +
+          '<td>' + t.endNode.no + '</td>' +
+          '<td>' + esc(t.name) + '</td>' +
+          '<td><span class="disc-tag" style="background:' + color + '">' + esc(t.disc) + '</span></td>' +
+          '<td>' + esc(t.crew || "—") + '</td>' +
+          '<td class="num">' + fmtYMD(dayDate(t.ES)) + '</td>' +
+          '<td class="num">' + fmtYMD(t.dur > 0 ? dayDate(t.EF - 1) : dayDate(t.ES)) + '</td>' +
+          '<td class="num">' + t.dur + '</td>' +
+          '<td class="num">' + t.ES + '</td>' +
+          '<td class="num">' + t.EF + '</td>' +
+          '<td class="num">' + t.LS + '</td>' +
+          '<td class="num">' + t.LF + '</td>' +
+          '<td class="num">' + t.TF + '</td>' +
+          '<td class="num">' + t.FF + '</td>' +
+          '<td class="' + (t.critical ? "yes" : "no") + '">' + (t.critical ? "关键" : "") + '</td>' +
+          '</tr>');
+      });
+      tb.innerHTML = rows.join("");
+      tb.querySelectorAll("tr").forEach(tr => {
+        tr.addEventListener("click", () => selectTask(tr.getAttribute("data-id")));
+        tr.addEventListener("mouseenter", () => {
+          const el = SVG.querySelector('.task[data-id="' + tr.getAttribute("data-id") + '"]');
+          if (el) el.style.filter = "drop-shadow(0 0 4px rgba(211,47,47,.9))";
+        });
+        tr.addEventListener("mouseleave", () => {
+          const el = SVG.querySelector('.task[data-id="' + tr.getAttribute("data-id") + '"]');
+          if (el) el.style.filter = "";
+        });
+      });
+    }
+    
+    /* ============================================================
+       十一、页头信息
+       ============================================================ */
+    function renderHead(){
+      const pname = DATA.project.name || "未命名工程";
+      document.getElementById("ttl").textContent = pname;
+      const edited = JSON.stringify(DATA.tasks) !== JSON.stringify(NETWORK.tasks);
+    
+      const start = dayDate(0);
+      const fin = dayDate(model.total);
+      const critChain = [];
+      // 沿关键线路走一条（优先取无紧前的关键起点）
+      let cur = model.tasks.find(t => t.critical && !t.pred.length) ||
+                model.tasks.find(t => t.critical);
+      while (cur){
+        critChain.push(cur.id);
+        const next = cur.succ
+          .map(id => model.byId[id])
+          .filter(t => t.critical)
+          .sort((a, b) => a.layer - b.layer)[0];
+        cur = next;
+      }
+      const realDays = Math.round((fin - start) / 86400000) + 1;
+    
+      document.getElementById("meta").innerHTML =
+        '<span>开工日期　<b>' + fmtYMD(start) + '</b></span>' +
+        '<span>计划完工　<b>' + fmtYMD(fin) + '</b></span>' +
+        '<span>总工期　<b>' + model.total + ' ' + (DATA.project.calendar === "workday" ? "工作日" : "日历天") +
+          '</b>（跨 ' + realDays + ' 天）</span>' +
+        '<span>工序数　<b>' + model.tasks.length + '</b></span>' +
+        '<span class="crit-txt">关键线路　<b>' + (critChain.length ? critChain.join(" → ") : "—") + '</b></span>' +
+        (edited ? '<span class="edited-tag">※ 本机修改的数据</span>' : '') +
+        '<span class="ver" title="文件版本">' + APP_VERSION + '</span>';
+    }
+    
+    /* ============================================================
+       十二、控件
+       ============================================================ */
+    function buildChips(){
+      const box = document.getElementById("chips");
+      box.innerHTML = DISC_ORDER.map(d =>
+        '<span class="chip' + (state.discFilter.has(d) ? "" : " off") + '" data-disc="' + d + '">' +
+        '<i class="dot" style="background:' + DISC_COLOR[d] + '"></i>' + d + '</span>'
+      ).join("");
+      box.querySelectorAll(".chip").forEach(c => {
+        c.addEventListener("click", () => {
+          const d = c.getAttribute("data-disc");
+          if (state.discFilter.has(d)) state.discFilter.delete(d);
+          else state.discFilter.add(d);
+          c.classList.toggle("off", !state.discFilter.has(d));
+          render(); renderTable();
+        });
+      });
+    }
+    
+    function fitView(){
+      const wrap = document.getElementById("wrap");
+      // 迭代 3 次：滚动条出现/消失会改变 clientWidth，需收敛后再定稿
+      for (let i = 0; i < 3; i++){
+        const avail = wrap.clientWidth - 48 - 130 - 26;
+        const dw = Math.max(6, Math.min(64, avail / model.total));
+        if (i > 0 && Math.abs(dw - state.dayWidth) < 0.4) break;
+        state.dayWidth = dw;
+        render();
+        if (wrap.scrollWidth <= wrap.clientWidth) break;
+      }
+    }
+    
+    function bindControls(){
+      document.querySelectorAll("[data-zoom]").forEach(b => {
+        b.addEventListener("click", () => {
+          document.querySelectorAll("[data-zoom]").forEach(x => x.classList.remove("on"));
+          b.classList.add("on");
+          const k = b.getAttribute("data-zoom");
+          state.dayWidth = k === "day" ? 32 : k === "week" ? 18 : 9;
+          render();
+        });
+      });
+      document.getElementById("cbCrit").addEventListener("change", e => { state.showCritical = e.target.checked; render(); });
+      document.getElementById("cbWave").addEventListener("change", e => { state.showWave = e.target.checked; render(); });
+      document.getElementById("cbToday").addEventListener("change", e => { state.showToday = e.target.checked; render(); });
+      document.getElementById("btnFit").addEventListener("click", fitView);
+      document.getElementById("btnPrint").addEventListener("click", () => window.print());
+    
+      // 滚轮缩放
+      const wrap = document.getElementById("wrap");
+      wrap.addEventListener("wheel", ev => {
+        if (!ev.ctrlKey && !ev.metaKey && Math.abs(ev.deltaY) < 2) return;
+        ev.preventDefault();
+        const before = state.dayWidth;
+        const next = Math.max(6, Math.min(64, before * (ev.deltaY > 0 ? 0.92 : 1.08)));
+        if (Math.abs(next - before) < 0.01) return;
+        // 以鼠标位置为锚点
+        const rect = wrap.getBoundingClientRect();
+        const mx = ev.clientX - rect.left + wrap.scrollLeft;
+        const day = (mx - 48) / before;
+        state.dayWidth = next;
+        render();
+        wrap.scrollLeft = 48 + day * next - (ev.clientX - rect.left);
+      }, { passive: false });
+    
+      // 点击空白取消选中
+      document.addEventListener("click", ev => {
+        if (!ev.target.closest(".task") && !ev.target.closest("tbody")){
+          if (state.selected){ state.selected = null; state.focusSet = null; render(); renderTable(); }
+        }
+      });
+    }
+    
+    /* ============================================================
+       十四、工序编辑 / 本机保存
+       ============================================================ */
+    const LS_KEY = "tsnd.timescale.v2";
+    let lsOK = true;
+    
+    function clone(o){ return JSON.parse(JSON.stringify(o)); }
+    
+    function loadData(){
+      try{
+        const raw = localStorage.getItem(LS_KEY);
+        if (raw){
+          const d = JSON.parse(raw);
+          if (d && d.project && Array.isArray(d.tasks) && d.tasks.length){
+            d.tasks.forEach(t => { if (DISC_ALIAS[t.disc]) t.disc = DISC_ALIAS[t.disc]; });
+            // 旧的默认工程名迁移；用户自己改过名字的不动
+            if (d.project.name === "××站 BAS 及门禁系统安装工程"){
+              d.project.name = NETWORK.project.name;
+            }
+            return d;
+          }
+        }
+      }catch(e){
+        lsOK = false;
+      }
+      return clone(NETWORK);
+    }
+    
+    function saveData(){
+      if (!lsOK){
+        const el = document.getElementById("saveTip");
+        if (el) el.textContent = "本机保存不可用，请用「导出 JSON」留存数据";
+        return;
+      }
+      try{
+        localStorage.setItem(LS_KEY, JSON.stringify(DATA));
+      }catch(e){
+        lsOK = false;
+        const el = document.getElementById("saveTip");
+        if (el) el.textContent = "本机保存不可用，请用「导出 JSON」留存数据";
+      }
+    }
+    
+    function setErr(msg){
+      const el = document.getElementById("editErr");
+      if (!el) return;
+      if (msg){ el.textContent = "⚠ " + msg; el.classList.add("show"); }
+      else { el.textContent = ""; el.classList.remove("show"); }
+    }
+    
+    /* 重算并重绘；出错时保留上一次成功的图形，只在编辑器里报警 */
+    function rebuild(){
+      try{
+        const m = buildModel(DATA);
+        model = m;
+        if (state.selected && !model.byId[state.selected]){
+          state.selected = null; state.focusSet = null;
+        }
+        renderHead();
+        render();
+        renderTable();
+        setErr("");
+        return true;
+      }catch(e){
+        setErr(e.message);
+        return false;
+      }
+    }
+    
+    function scheduleRebuild(){
+      if (rebuild()){
+        saveData();
+        syncDateCells();
+      }
+    }
+    
+    function parsePred(s){
+      return String(s).split(/[+;,、\s]+/).map(x => x.trim()).filter(Boolean);
+    }
+    
+    function nextId(){
+      return String(DATA.tasks.length + 1);
+    }
+    
+    function renderEditor(){
+      const tb = document.getElementById("editBody");
+      tb.innerHTML = DATA.tasks.map((t, i) => {
+        const known = !!DISC_COLOR[t.disc];
+        const opts = DISC_ORDER.map(d =>
+          '<option value="' + d + '"' + (t.disc === d ? " selected" : "") + '>' + d + '</option>').join("") +
+          (known ? "" : '<option value="' + esc(t.disc) + '" selected>' + esc(t.disc) + '</option>');
+    
+        const m = model.byId[t.id];
+        const st = m ? dayDate(m.ES) : null;
+        const en = m ? (m.dur > 0 ? dayDate(m.EF - 1) : dayDate(m.ES)) : null;
+    
+        return '<tr data-idx="' + i + '">' +
+          '<td style="text-align:center"><span class="drag-handle" draggable="true" title="按住拖动调整顺序">⠿</span></td>' +
+          '<td class="id-cell">' + esc(t.id) + '</td>' +
+          '<td><input type="text" data-f="name" value="' + esc(t.name) + '"></td>' +
+          '<td><input type="date" class="start-input' + (t.estartDate ? ' pinned' : '') + '" data-f="start" value="' + (st ? fmtYMD(st) : '') + '"></td>' +
+          '<td><input type="date" data-f="end" value="' + (en ? fmtYMD(en) : '') + '"></td>' +
+          '<td><input type="number" min="0" step="1" data-f="dur" value="' + (t.dur || 0) + '"></td>' +
+          '<td><input type="text" data-f="pred" value="' + esc((t.pred || []).join("+")) + '" placeholder="留空=无紧前"></td>' +
+          '<td><select data-f="disc">' + opts + '</select></td>' +
+          '<td><input type="text" data-f="crew" value="' + esc(t.crew || "") + '"></td>' +
+          '<td><input type="text" data-f="note" value="' + esc(t.note || "") + '" placeholder="仅悬浮框显示"></td>' +
+          '<td><div class="move-btns">' +
+            '<button class="mv-up" title="上移">▲</button>' +
+            '<button class="mv-dn" title="下移">▼</button>' +
+            '<button class="del-btn" title="删除">×</button>' +
+          '</div></td>' +
+          '</tr>';
+      }).join("");
+    }
+    
+    /* 把最新的开始/结束日期回写到表格（不重建 DOM，避免打断输入） */
+    function syncDateCells(){
+      document.querySelectorAll("#editBody tr").forEach(tr => {
+        const t = DATA.tasks[+tr.dataset.idx];
+        if (!t) return;
+        const m = model.byId[t.id];
+        if (!m) return;
+        const st = dayDate(m.ES);
+        const en = m.dur > 0 ? dayDate(m.EF - 1) : st;
+    
+        const si = tr.querySelector('input[data-f="start"]');
+        if (si){
+          si.value = fmtYMD(st);
+          const pinned = !!t.estartDate;
+          si.classList.toggle("pinned", pinned);
+          const blocked = pinned && m.estartDay != null && m.ES > m.estartDay + 0.5;
+          si.classList.toggle("blocked", blocked);
+          si.title = blocked
+            ? "指定的 " + t.estartDate + " 早于紧前工序完成时间，实际按 " + fmtYMD(st) + " 开始"
+            : (pinned ? "已手动指定开始日期，清空可恢复自动排定" : "由紧前工序自动排定，可手动指定");
+        }
+    
+        const ei = tr.querySelector('input[data-f="end"]');
+        if (ei && document.activeElement !== ei) ei.value = fmtYMD(en);
+      });
+    }
+    
+    /* 日期 → 工序所在的工作日序号（非工作日取前一个工作日） */
+    function dayIndexFromDate(d){
+      const t = d.getTime();
+      let idx = -1;
+      const arr = model.dates;
+      for (let i = 0; i < arr.length; i++){
+        if (arr[i].getTime() <= t) idx = i;
+        else break;
+      }
+      return idx;
+    }
+    
+    /* 重新编号：id 连续为 1..n，同步重映射所有紧前引用 */
+    function renumber(){
+      const map = {};
+      DATA.tasks.forEach((t, i) => { map[t.id] = String(i + 1); });
+      DATA.tasks.forEach(t => {
+        t.pred = (t.pred || []).map(p => (map[p] !== undefined ? map[p] : p));
+      });
+      DATA.tasks.forEach((t, i) => { t.id = String(i + 1); });
+    }
+    
+    function moveTask(from, to){
+      const arr = DATA.tasks;
+      if (from < 0 || from >= arr.length || to < 0 || to >= arr.length || from === to) return;
+      const item = arr.splice(from, 1)[0];
+      arr.splice(to, 0, item);
+      renumber();
+      saveData();
+      if (rebuild()) syncDateCells();
+      renderEditor();
+    }
+    
+    function fillProjInputs(){
+      document.getElementById("inpName").value = DATA.project.name || "";
+      document.getElementById("inpDate").value = DATA.project.startDate || "";
+      document.getElementById("inpCal").value = DATA.project.calendar || "workday";
+    }
+    
+    function openEditor(){
+      fillProjInputs();
+      renderEditor();
+      setErr("");
+      document.getElementById("pasteArea").classList.remove("open");
+      document.getElementById("modal").classList.add("open");
+    }
+    function closeEditor(){
+      document.getElementById("modal").classList.remove("open");
+    }
+    
+    function exportJSON(){
+      const nm = (DATA.project.name || "网络计划").replace(/[\\/:*?"<>|]/g, "_");
+      const blob = new Blob([JSON.stringify(DATA, null, 2)], { type: "application/json;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = nm + "_工序数据.json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    }
+    
+    function importJSON(file){
+      const r = new FileReader();
+      r.onload = () => {
+        try{
+          const d = JSON.parse(r.result);
+          if (!d.project || !Array.isArray(d.tasks) || !d.tasks.length){
+            throw new Error("文件结构不正确，缺少 project 或 tasks");
+          }
+          d.tasks.forEach(t => {
+            t.pred = Array.isArray(t.pred) ? t.pred : [];
+            t.dur = Math.max(0, parseInt(t.dur, 10) || 0);
+            if (DISC_ALIAS[t.disc]) t.disc = DISC_ALIAS[t.disc];
+          });
+          if (d.project.calendar !== "calendar") d.project.calendar = "workday";
+          DATA = d;
+          renumber();                 // 兼容以字母编号的旧数据
+          saveData();
+          if (rebuild()) syncDateCells();
+          renderEditor();
+          fillProjInputs();
+        }catch(e){
+          alert("导入失败：" + e.message);
+        }
+      };
+      r.readAsText(file, "utf-8");
+    }
+    
+    function bindEditor(){
+      const tb = document.getElementById("editBody");
+      let dragFrom = null;
+    
+      tb.addEventListener("input", e => {
+        const inp = e.target;
+        if (!inp.dataset || !inp.dataset.f) return;
+        const f = inp.dataset.f;
+        if (f === "start" || f === "end") return;          // 日期交给 change 处理
+        const tr = inp.closest("tr");
+        if (!tr) return;
+        const t = DATA.tasks[+tr.dataset.idx];
+        if (!t) return;
+        if (f === "dur") t.dur = Math.max(0, parseInt(inp.value, 10) || 0);
+        else if (f === "pred") t.pred = parsePred(inp.value);
+        else t[f] = inp.value;
+        scheduleRebuild();
+      });
+    
+      /* 开始时间可手动指定；结束时间 ↔ 工期 联动 */
+      tb.addEventListener("change", e => {
+        const inp = e.target;
+        if (!inp.dataset) return;
+        const f = inp.dataset.f;
+    
+        if (f === "start"){
+          const tr = inp.closest("tr");
+          if (!tr) return;
+          const t = DATA.tasks[+tr.dataset.idx];
+          if (!t) return;
+          if (!inp.value) delete t.estartDate;        // 清空即恢复自动排定
+          else t.estartDate = inp.value;
+          if (rebuild()){ saveData(); syncDateCells(); }
+          return;
+        }
+    
+        if (f !== "end") return;
+        const tr = inp.closest("tr");
+        if (!tr) return;
+        const t = DATA.tasks[+tr.dataset.idx];
+        const m = t && model.byId[t.id];
+        if (!m || !inp.value) return;
+        const idx = dayIndexFromDate(parseDate(inp.value));
+        if (idx < m.ES){
+          alert("结束时间不能早于开始时间（" + fmtYMD(dayDate(m.ES)) + "）");
+          inp.value = fmtYMD(m.dur > 0 ? dayDate(m.EF - 1) : dayDate(m.ES));
+          return;
+        }
+        t.dur = idx - m.ES + 1;
+        if (rebuild()){ saveData(); syncDateCells(); }
+        else { inp.value = fmtYMD(m.dur > 0 ? dayDate(m.EF - 1) : dayDate(m.ES)); }
+      });
+    
+      tb.addEventListener("click", e => {
+        const tr = e.target.closest("tr");
+        if (!tr) return;
+        const idx = +tr.dataset.idx;
+    
+        if (e.target.classList.contains("mv-up")){ if (idx > 0) moveTask(idx, idx - 1); return; }
+        if (e.target.classList.contains("mv-dn")){ if (idx < DATA.tasks.length - 1) moveTask(idx, idx + 1); return; }
+        if (!e.target.classList.contains("del-btn")) return;
+    
+        const t = DATA.tasks[idx];
+        if (!t) return;
+        if (!confirm("删除工序「" + t.name + "」？\n其他工序中指向它的紧前关系会一并移除。")) return;
+        DATA.tasks.splice(idx, 1);
+        DATA.tasks.forEach(x => { x.pred = (x.pred || []).filter(p => p !== t.id); });
+        renumber();
+        saveData();
+        if (rebuild()) syncDateCells();
+        renderEditor();
+      });
+    
+      /* 拖动手柄调整工序顺序 */
+      tb.addEventListener("dragstart", e => {
+        const h = e.target.closest(".drag-handle");
+        if (!h){ e.preventDefault(); return; }
+        const tr = h.closest("tr");
+        dragFrom = +tr.dataset.idx;
+        tr.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        try { e.dataTransfer.setData("text/plain", String(dragFrom)); } catch (err) {}
+      });
+    
+      tb.addEventListener("dragover", e => {
+        if (dragFrom === null) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        const tr = e.target.closest("tr");
+        tb.querySelectorAll("tr").forEach(x => x.classList.remove("drag-over"));
+        if (tr && +tr.dataset.idx !== dragFrom) tr.classList.add("drag-over");
+      });
+    
+      tb.addEventListener("drop", e => {
+        if (dragFrom === null) return;
+        e.preventDefault();
+        const tr = e.target.closest("tr");
+        tb.querySelectorAll("tr").forEach(x => x.classList.remove("drag-over"));
+        const from = dragFrom;
+        dragFrom = null;
+        if (!tr) return;
+        const to = +tr.dataset.idx;
+        if (from !== to) moveTask(from, to);
+      });
+    
+      tb.addEventListener("dragend", () => {
+        dragFrom = null;
+        tb.querySelectorAll("tr").forEach(x => {
+          x.classList.remove("dragging");
+          x.classList.remove("drag-over");
+        });
+      });
+    
+      document.getElementById("inpName").addEventListener("input", e => {
+        DATA.project.name = e.target.value;
+        scheduleRebuild();
+      });
+      document.getElementById("inpDate").addEventListener("change", e => {
+        if (e.target.value){ DATA.project.startDate = e.target.value; scheduleRebuild(); }
+      });
+      document.getElementById("inpCal").addEventListener("change", e => {
+        DATA.project.calendar = e.target.value;
+        scheduleRebuild();
+      });
+    
+      document.getElementById("btnEdit").addEventListener("click", openEditor);
+      document.getElementById("btnClose").addEventListener("click", closeEditor);
+      document.getElementById("modal").addEventListener("click", e => {
+        if (e.target.id === "modal") closeEditor();
+      });
+      document.addEventListener("keydown", e => {
+        if (e.key === "Escape") closeEditor();
+      });
+    
+      document.getElementById("btnAdd").addEventListener("click", () => {
+        const lastId = DATA.tasks.length ? DATA.tasks[DATA.tasks.length - 1].id : null;
+        DATA.tasks.push({
+          id: nextId(),
+          name: "新工序",
+          dur: 1,
+          pred: lastId ? [lastId] : [],
+          disc: "BAS",
+          crew: "",
+          note: ""
+        });
+        renumber();
+        saveData();
+        if (rebuild()) syncDateCells();
+        renderEditor();
+        const box = document.getElementById("modal").querySelector(".modal-body");
+        if (box) box.scrollTop = box.scrollHeight;
+        const last = document.querySelector('#editBody tr:last-child input[data-f="name"]');
+        if (last){ last.focus(); last.select(); }
+      });
+    
+      document.getElementById("btnPaste").addEventListener("click", () => {
+        document.getElementById("pasteArea").classList.toggle("open");
+      });
+      document.getElementById("btnPasteCancel").addEventListener("click", () => {
+        document.getElementById("pasteArea").classList.remove("open");
+      });
+    
+      document.getElementById("btnPasteApply").addEventListener("click", () => {
+        const txt = document.getElementById("pasteText").value;
+        const lines = String(txt).split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        if (!lines.length){ alert("没有可解析的内容"); return; }
+    
+        const parsed = [];
+        lines.forEach(line => {
+          const p = line.split(/\t/);
+          const name = (p[0] || "").trim();
+          if (!name) return;
+          if (/^(工作名称|工序名称|名称|项目名称)$/.test(name)) return;   // 跳过表头
+          parsed.push({
+            name: name,
+            dur: Math.max(0, parseInt(p[1], 10) || 0),
+            predRaw: (p[2] || "").trim(),
+            disc: (p[3] || "").trim() || "BAS",
+            crew: (p[4] || "").trim(),
+            note: (p[5] || "").trim()
+          });
+        });
+        if (!parsed.length){ alert("没有解析到有效工序。请确认列之间用 Tab 分隔（从 Excel 直接复制即可）。"); return; }
+    
+        const tasks = parsed.map((r, i) => ({
+          id: String(i + 1),
+          name: r.name, dur: r.dur, pred: [],
+          disc: DISC_COLOR[r.disc] ? r.disc : "BAS",
+          crew: r.crew, note: r.note
+        }));
+        tasks.forEach((t, i) => {
+          t.pred = parsePred(parsed[i].predRaw).map(x => {
+            const n = parseInt(x, 10);
+            if (!isNaN(n) && n >= 1 && n <= tasks.length) return String(n);
+            return x;
+          }).filter(x => x !== t.id);
+        });
+    
+        if (!confirm("将用粘贴的 " + tasks.length + " 道工序替换现有全部工序，继续？")) return;
+        DATA.tasks = tasks;
+        saveData();
+        if (rebuild()) syncDateCells();
+        renderEditor();
+        document.getElementById("pasteArea").classList.remove("open");
+        document.getElementById("pasteText").value = "";
+      });
+    
+      document.getElementById("btnExport").addEventListener("click", exportJSON);
+      document.getElementById("btnImport").addEventListener("click", () => {
+        document.getElementById("fileInput").click();
+      });
+      document.getElementById("fileInput").addEventListener("change", e => {
+        const f = e.target.files && e.target.files[0];
+        if (f) importJSON(f);
+        e.target.value = "";
+      });
+    
+      document.getElementById("btnReset").addEventListener("click", () => {
+        if (!confirm("恢复为内置示例数据？当前修改将丢失。")) return;
+        DATA = clone(NETWORK);
+        saveData();
+        if (rebuild()) syncDateCells();
+        renderEditor();
+        fillProjInputs();
+      });
+    }
+    
+    /* ============================================================
+       十五、启动
+       ============================================================ */
+    DATA = loadData();
+    try{
+      model = buildModel(DATA);
+    }catch(err){
+      // 本机保存的数据有问题时，回退到内置示例，避免白屏
+      try{
+        DATA = clone(NETWORK);
+        model = buildModel(DATA);
+      }catch(err2){
+        var __host = document.getElementById('ts-app');
+        if (__host) __host.innerHTML = '<div style="padding:40px;font-size:15px;color:#c62828">' +
+          '<b>数据配置错误：</b><br><br>' + esc(err2.message) + '</div>';
+        throw err2;
+      }
+    }
+    buildChips();
+    bindControls();
+    bindEditor();
+    renderHead();
+    render();
+    renderTable();
+    fitView();
+  };
+
+</script>
+
+<!-- ================= 甘特网络图脚本（React + Babel，按需挂载） ================= -->
+<script type="text/babel">
+
       // ============================================================
       // 0. 环境与钩子
       // ============================================================
@@ -114,6 +2846,8 @@
         Trash2: (p) => <Svg {...p}><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></Svg>,
         Pencil: (p) => <Svg {...p}><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path></Svg>,
         Download: (p) => <Svg {...p}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></Svg>,
+        Save: (p) => <Svg {...p}><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></Svg>,
+        Upload: (p) => <Svg {...p}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></Svg>,
         Image: (p) => <Svg {...p}><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-4.6-4.6a2 2 0 0 0-2.8 0L3 21"></path></Svg>,
         FileText: (p) => <Svg {...p}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></Svg>,
         Plus: (p) => <Svg {...p}><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></Svg>,
@@ -1678,11 +4412,112 @@
         { id: 't8', name: '竣工验收', content: '资料移交、预验收问题整改闭环', start: D(18), end: D(18), progress: 0, dependencies: ['t7'], milestone: true, critical: true, order: 7 },
       ];
 
+      // ============================================================
+      // 10.5 本地持久化（localStorage 自动保存 + JSON 备份）
+      //      「每次打开不要重置」→ 任务、标题、主题、视图偏好全部保存在本机浏览器。
+      //      ⚠️ 日期一律走 formatDate / parseDateInput（本地时区），
+      //      **不要用 Date 的 ISO 字符串方法**（会按 UTC 输出），否则东八区会整体差一天。
+      // ============================================================
+      const STORAGE_KEY = 'crsc:progress-plan:v1';
+      const SAVE_VERSION = 1;
+
+      // 任务 → 纯 JSON（Date 转 'YYYY-MM-DD'）
+      const serializeTasks = (list) => list.map((t) => ({
+        id: t.id,
+        name: t.name || '',
+        content: t.content || '',
+        start: formatDate(t.start),
+        end: formatDate(t.end),
+        progress: Number(t.progress) || 0,
+        dependencies: Array.isArray(t.dependencies) ? t.dependencies.slice() : [],
+        milestone: !!t.milestone,
+        critical: !!t.critical,
+        order: Number.isFinite(t.order) ? t.order : 0,
+        networkX: Number.isFinite(t.networkX) ? t.networkX : undefined,
+        networkY: Number.isFinite(t.networkY) ? t.networkY : undefined,
+      }));
+
+      // 纯 JSON → 任务。返回 null = 整体不合法（当作没有存档）；
+      // 返回 [] = 用户确实把任务删光了，要尊重，不能拿示例数据盖回去。
+      const deserializeTasks = (arr) => {
+        if (!Array.isArray(arr)) return null;
+        const out = [];
+        arr.forEach((raw, i) => {
+          if (!raw || typeof raw !== 'object') return;
+          const start = parseDateInput(raw.start);
+          const end = parseDateInput(raw.end);
+          if (!start || !end) return;            // 单条日期坏了只丢这一条，不整份作废
+          out.push({
+            id: raw.id || generateId(),
+            name: raw.name || '未命名任务',
+            content: raw.content || '',
+            start,
+            end: end.getTime() < start.getTime() ? start : end,
+            progress: clamp(Number(raw.progress) || 0, 0, 100),
+            dependencies: Array.isArray(raw.dependencies)
+              ? raw.dependencies.filter((d) => typeof d === 'string') : [],
+            milestone: !!raw.milestone,
+            critical: !!raw.critical,
+            order: Number.isFinite(raw.order) ? raw.order : i,
+            networkX: Number.isFinite(raw.networkX) ? raw.networkX : undefined,
+            networkY: Number.isFinite(raw.networkY) ? raw.networkY : undefined,
+          });
+        });
+        return out;
+      };
+
+      // 读取存档：任何异常都退回"没有存档"，绝不让页面白屏
+      const loadSavedState = () => {
+        try {
+          if (!window.localStorage) return null;
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) return null;
+          const s = JSON.parse(raw);
+          if (!s || typeof s !== 'object') return null;
+          const list = deserializeTasks(s.tasks);
+          if (list === null) return null;
+          return { ...s, tasks: list };
+        } catch (e) {
+          console.warn('[本地保存] 读取失败，本次使用示例数据：', e);
+          return null;
+        }
+      };
+
+      // 写入存档：返回 false 表示没存进去（隐私模式 / 配额满 / file:// 受限）
+      const writeSavedState = (data) => {
+        try {
+          if (!window.localStorage) return false;
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+          return true;
+        } catch (e) {
+          console.warn('[本地保存] 写入失败（浏览器隐私模式或存储已满）：', e);
+          return false;
+        }
+      };
+
+      const clearSavedState = () => {
+        try { if (window.localStorage) window.localStorage.removeItem(STORAGE_KEY); } catch (e) { /* 忽略 */ }
+      };
+
+      // 时间戳 → "HH:MM"（本地时区，用于显示"最近保存"）
+      const formatClock = (ts) => {
+        const d = new Date(ts);
+        if (isNaN(d.getTime())) return '—';
+        return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      };
+
+      // 启动时只读一次，后续所有初始状态都从这里取
+      const SAVED = loadSavedState();
+
+      const DEFAULT_COL_WIDTHS = { index: 44, name: 176, content: 132, start: 88, end: 88, duration: 56 };
+
       const VIEW_MODES = [
         { value: 'Day', label: '日' },
         { value: 'Week', label: '周' },
         { value: 'Month', label: '月' },
       ];
+
+
 
       // 导出前把内部滚动容器"撑开"，解决长图被裁切的问题
       const expandForExport = (el) => {
@@ -1754,21 +4589,44 @@
       // 11. 主应用
       // ============================================================
       const App = () => {
-        const [tasks, setTasks] = useState(() => calculateNetworkLayout(INITIAL_TASKS));
-        const [viewMode, setViewMode] = useState('Day');
+        // 所有初始值优先取本机存档（SAVED），没有存档才退回示例数据 / 默认偏好
+        const [tasks, setTasks] = useState(() =>
+          calculateNetworkLayout(SAVED ? SAVED.tasks : INITIAL_TASKS));
+        const [viewMode, setViewMode] = useState(() =>
+          (SAVED && VIEW_MODE_CONFIG[SAVED.viewMode]) ? SAVED.viewMode : 'Day');
         const [isModalOpen, setIsModalOpen] = useState(false);
         const [currentTask, setCurrentTask] = useState(undefined);
         const [searchQuery, setSearchQuery] = useState('');
-        const [darkMode, setDarkMode] = useState(() => !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches));
-        const [projectTitle, setProjectTitle] = useState('地铁车站 BAS 及门禁系统工程进度计划');
-        const [showCritical, setShowCritical] = useState(true);
+        const [darkMode, setDarkMode] = useState(() =>
+          (SAVED && typeof SAVED.darkMode === 'boolean')
+            ? SAVED.darkMode
+            : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches));
+        const [projectTitle, setProjectTitle] = useState(() =>
+          (SAVED && typeof SAVED.projectTitle === 'string' && SAVED.projectTitle.trim())
+            ? SAVED.projectTitle
+            : '地铁车站 BAS 及门禁系统工程进度计划');
+        const [showCritical, setShowCritical] = useState(() =>
+          (SAVED && typeof SAVED.showCritical === 'boolean') ? SAVED.showCritical : true);
         // 当前主视图：'gantt' = 进度计划图，'network' = 网络计划图（两视图共用同一份 tasks，切换不重置数据）
-        const [activeView, setActiveView] = useState('gantt');
+        const [activeView, setActiveView] = useState(() =>
+          (SAVED && (SAVED.activeView === 'network' || SAVED.activeView === 'gantt')) ? SAVED.activeView : 'gantt');
         // 任务表列宽 / 侧栏宽度提升到 App，切换视图后不丢失
-        const [sidebarWidth, setSidebarWidth] = useState(584);
+        const [sidebarWidth, setSidebarWidth] = useState(() =>
+          (SAVED && Number.isFinite(SAVED.sidebarWidth) && SAVED.sidebarWidth >= 260)
+            ? Math.round(SAVED.sidebarWidth) : 584);
         // 「关键」列已于 2026-10-12 移除（用户要求：主界面不再有该复选框，
         // 关键工作只在「编辑任务」弹窗里勾选），所以列宽表里不再有 critical。
-        const [colWidths, setColWidths] = useState({ index: 44, name: 176, content: 132, start: 88, end: 88, duration: 56 });
+        const [colWidths, setColWidths] = useState(() => {
+          if (!SAVED || !SAVED.colWidths || typeof SAVED.colWidths !== 'object') {
+            return { ...DEFAULT_COL_WIDTHS };
+          }
+          const out = { ...DEFAULT_COL_WIDTHS };
+          Object.keys(DEFAULT_COL_WIDTHS).forEach((k) => {
+            const v = SAVED.colWidths[k];
+            if (Number.isFinite(v) && v >= 32) out[k] = Math.round(v);
+          });
+          return out;
+        });
         const [exportOpen, setExportOpen] = useState(false);
         const [toast, setToast] = useState(null);
         const [confirmState, setConfirmState] = useState(null);
@@ -1784,9 +4642,11 @@
           toastTimer.current = setTimeout(() => setToast(null), type === 'error' ? 3800 : 2200);
         }, []);
 
-        // 主题
+        // 主题：合并页面后只加在「本工具」的容器上，
+        // 不再动 <html>，避免把「时标网络图」（原生浅色）一起带成深色
         useEffect(() => {
-          document.documentElement.classList.toggle('dark', darkMode);
+          const host = document.getElementById('gantt-dark-scope');
+          if (host) host.classList.toggle('dark', darkMode);
         }, [darkMode]);
 
         // 标题输入框高度自适应
@@ -1804,6 +4664,134 @@
           window.addEventListener('click', close);
           return () => window.removeEventListener('click', close);
         }, [exportOpen]);
+
+        // ---------- 本地自动保存 ----------
+        const [saveOpen, setSaveOpen] = useState(false);
+        const [savedAt, setSavedAt] = useState(() => (SAVED && Number.isFinite(SAVED.savedAt)) ? SAVED.savedAt : null);
+        // localStorage 不可用（隐私模式 / 配额满 / file:// 受限）时置 true，界面上给出告警并引导导出备份
+        const [saveBroken, setSaveBroken] = useState(false);
+        const saveTimer = useRef(null);
+        const importRef = useRef(null);
+
+        // 点击外部关闭保存菜单
+        useEffect(() => {
+          if (!saveOpen) return;
+          const close = () => setSaveOpen(false);
+          window.addEventListener('click', close);
+          return () => window.removeEventListener('click', close);
+        }, [saveOpen]);
+
+        // 当前需要落盘的全部内容
+        const buildSnapshot = useCallback(() => ({
+          version: SAVE_VERSION,
+          savedAt: Date.now(),
+          tasks: serializeTasks(tasks),
+          projectTitle,
+          darkMode,
+          showCritical,
+          viewMode,
+          activeView,
+          sidebarWidth,
+          colWidths,
+        }), [tasks, projectTitle, darkMode, showCritical, viewMode, activeView, sidebarWidth, colWidths]);
+
+        const persistNow = useCallback(() => {
+          const snap = buildSnapshot();
+          const ok = writeSavedState(snap);
+          setSaveBroken(!ok);
+          if (ok) setSavedAt(snap.savedAt);
+          return ok;
+        }, [buildSnapshot]);
+
+        // 防抖自动保存：拖动任务条 / 拖列宽时状态高频变化，400ms 内只落一次盘
+        useEffect(() => {
+          if (saveTimer.current) clearTimeout(saveTimer.current);
+          saveTimer.current = setTimeout(() => { persistNow(); }, 400);
+          return () => { if (saveTimer.current) clearTimeout(saveTimer.current); };
+        }, [persistNow]);
+
+        // 关页面 / 切到后台时补一次，避免 400ms 窗口内直接关掉丢改动
+        useEffect(() => {
+          const flush = () => { persistNow(); };
+          const onHidden = () => { if (document.visibilityState === 'hidden') persistNow(); };
+          window.addEventListener('beforeunload', flush);
+          document.addEventListener('visibilitychange', onHidden);
+          return () => {
+            window.removeEventListener('beforeunload', flush);
+            document.removeEventListener('visibilitychange', onHidden);
+          };
+        }, [persistNow]);
+
+        // 只恢复「数据」（任务 + 工程名称）；主题、视图密度、列宽属于个人使用习惯，保留不动
+        const doResetToDemo = () => {
+          clearSavedState();
+          setTasks(calculateNetworkLayout(INITIAL_TASKS.map((t) => ({ ...t }))));
+          setProjectTitle('地铁车站 BAS 及门禁系统工程进度计划');
+          showToast('已恢复为示例数据', 'success');
+        };
+
+        const askResetToDemo = () => {
+          setSaveOpen(false);
+          setConfirmState({
+            title: '恢复示例数据',
+            message: '当前所有任务都会被清空，恢复成最初的示例进度计划。\n主题与列宽等显示习惯会保留。此操作不可撤销，确定继续吗？',
+            confirmText: '恢复',
+            onConfirm: doResetToDemo,
+          });
+        };
+
+        // 存成 .json 文件：换电脑、备份、多份方案并存都靠它
+        const exportBackup = () => {
+          setSaveOpen(false);
+          try {
+            const snap = buildSnapshot();
+            const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `进度计划备份-${formatDate(new Date())}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast('备份文件已导出', 'success');
+          } catch (e) {
+            showToast('导出备份失败：' + (e && e.message ? e.message : e), 'error');
+          }
+        };
+
+        const importBackup = (file) => {
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const s = JSON.parse(String(reader.result));
+              const list = deserializeTasks(s && s.tasks);
+              if (list === null) throw new Error('文件里没有有效的任务列表');
+              setTasks(calculateNetworkLayout(list));
+              if (typeof s.projectTitle === 'string' && s.projectTitle.trim()) setProjectTitle(s.projectTitle);
+              if (typeof s.darkMode === 'boolean') setDarkMode(s.darkMode);
+              if (typeof s.showCritical === 'boolean') setShowCritical(s.showCritical);
+              if (VIEW_MODE_CONFIG[s.viewMode]) setViewMode(s.viewMode);
+              if (s.activeView === 'gantt' || s.activeView === 'network') setActiveView(s.activeView);
+              if (Number.isFinite(s.sidebarWidth) && s.sidebarWidth >= 260) setSidebarWidth(Math.round(s.sidebarWidth));
+              if (s.colWidths && typeof s.colWidths === 'object') {
+                const next = { ...DEFAULT_COL_WIDTHS };
+                Object.keys(DEFAULT_COL_WIDTHS).forEach((k) => {
+                  const v = s.colWidths[k];
+                  if (Number.isFinite(v) && v >= 32) next[k] = Math.round(v);
+                });
+                setColWidths(next);
+              }
+              setSaveOpen(false);
+              showToast(`已导入 ${list.length} 项任务`, 'success');
+            } catch (e) {
+              showToast('导入失败：' + (e && e.message ? e.message : e), 'error');
+            }
+          };
+          reader.onerror = () => showToast('读取文件失败', 'error');
+          reader.readAsText(file);
+        };
 
         // ---------- 数据操作 ----------
         const handleTaskUpdate = useCallback((updated) => {
@@ -2006,7 +4994,7 @@
 
         // ---------- 渲染 ----------
         return (
-          <div className="flex flex-col h-screen w-full bg-notion-bg dark:bg-notion-bgDark text-gray-900 dark:text-gray-100 overflow-hidden">
+          <div className="flex flex-col h-full w-full bg-notion-bg dark:bg-notion-bgDark text-gray-900 dark:text-gray-100 overflow-hidden">
 
             {/* 标题 + 概览 */}
             <div className="shrink-0 bg-white dark:bg-notion-sidebarDark pt-4 pb-2.5 z-40">
@@ -2104,6 +5092,58 @@
                           : 'text-gray-500 border-gray-200 hover:bg-gray-50 dark:text-gray-400 dark:border-gray-700 dark:hover:bg-gray-800'}`}>
                   <Icons.GitBranch size={13} /> 关键路径
                 </button>
+
+                <div className="h-5 w-px bg-gray-200 dark:bg-gray-700" />
+
+                {/* 本地保存：自动保存状态 + 手动备份 / 导入 / 恢复示例 */}
+                <div className="relative">
+                  <button onClick={(e) => { e.stopPropagation(); setSaveOpen((v) => !v); }}
+                          title={saveBroken
+                            ? '当前浏览器不允许本机保存（可能是隐私模式），请用「导出备份」保住数据'
+                            : `修改已自动保存在本机浏览器（最近 ${savedAt ? formatClock(savedAt) : '—'}），关闭后再打开不会重置`}
+                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${saveBroken
+                            ? 'bg-amber-50 text-amber-600 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                            : 'text-gray-500 border-gray-200 hover:bg-gray-50 dark:text-gray-400 dark:border-gray-700 dark:hover:bg-gray-800'}`}>
+                    {saveBroken
+                      ? <Icons.AlertTriangle size={13} className="text-amber-500" />
+                      : <Icons.Check size={13} className="text-emerald-500" />}
+                    {saveBroken ? '未保存' : '已保存'}
+                  </button>
+                  {saveOpen && (
+                    <div className="animate-pop absolute right-0 top-full mt-1.5 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl py-1 z-50"
+                         onClick={(e) => e.stopPropagation()}>
+                      <div className="px-3 py-1.5 text-[10px] leading-relaxed text-gray-500 dark:text-gray-400">
+                        {saveBroken
+                          ? '本机保存不可用，请改用「导出备份」保存数据'
+                          : <>修改会自动保存在本机浏览器<br />最近保存：<b className="tabular-nums text-gray-600 dark:text-gray-300">{savedAt ? formatClock(savedAt) : '—'}</b></>}
+                      </div>
+                      <div className="h-px bg-gray-100 dark:bg-gray-700 my-1" />
+                      <button onClick={() => { persistNow(); setSaveOpen(false); showToast('已保存到本机', 'success'); }}
+                              className="w-full text-left px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2">
+                        <Icons.Save size={12} /> 立即保存
+                      </button>
+                      <button onClick={exportBackup}
+                              className="w-full text-left px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2">
+                        <Icons.Download size={12} /> 导出备份（.json）
+                      </button>
+                      <button onClick={() => importRef.current && importRef.current.click()}
+                              className="w-full text-left px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2">
+                        <Icons.Upload size={12} /> 导入备份（.json）
+                      </button>
+                      <div className="h-px bg-gray-100 dark:bg-gray-700 my-1" />
+                      <button onClick={askResetToDemo}
+                              className="w-full text-left px-3 py-1.5 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center gap-2">
+                        <Icons.RotateCcw size={12} /> 恢复示例数据
+                      </button>
+                    </div>
+                  )}
+                  <input ref={importRef} type="file" accept=".json,application/json" className="hidden"
+                         onChange={(e) => {
+                           const f = e.target.files && e.target.files[0];
+                           e.target.value = '';
+                           importBackup(f);
+                         }} />
+                </div>
 
                 <div className="h-5 w-px bg-gray-200 dark:bg-gray-700" />
 
@@ -2216,7 +5256,130 @@
       // ============================================================
       // 12. 挂载
       // ============================================================
-      createRoot(document.getElementById('root')).render(<App />);
-    </script>
+      // 合并成单页后改成「按需挂载」：点首页卡片进入时才渲染，首屏更快
+      window.__mountGanttApp = () => {
+        const host = document.getElementById('gantt-root');
+        if (!host) return;
+        createRoot(host).render(<App />);
+      };
+    
+</script>
+
+<!-- ================= 首页路由 / 视图切换 ================= -->
+<script>
+(function () {
+  var META = {
+    gantt: {
+      title: '甘特网络图',
+      hint: '任务条拖拽改期 · 点任务行编辑 · 需要时一键切到网络计划图 · 改动自动存本机'
+    },
+    timescale: {
+      title: '时标网络图',
+      hint: '单击工作高亮前后链 · 滚轮缩放 · 改工序数据实时重算 · A3 横向打印'
+    }
+  };
+  var HOME_TITLE = '工程进度计划工具箱 · 中国通号';
+  var mounted = { gantt: false, timescale: false };
+  var current = null;
+
+  function $(sel) { return document.querySelector(sel); }
+
+  function paneId(view) { return view === 'gantt' ? 'gantt-app' : 'ts-app'; }
+
+  // 挂载函数由各自的脚本定义；甘特图要等 Babel 编译完，故做一次短轮询
+  function ensureMounted(view) {
+    if (mounted[view]) return;
+    var name = view === 'gantt' ? '__mountGanttApp' : '__mountTimescaleApp';
+    var tries = 0;
+    var tick = function () {
+      if (mounted[view]) return;
+      if (typeof window[name] === 'function') {
+        mounted[view] = true;
+        try { window[name](); } catch (e) { console.error('[挂载失败] ' + view, e); }
+        return;
+      }
+      if (++tries > 400) { console.error('[挂载超时] ' + view + '：' + name + ' 未就绪'); return; }
+      setTimeout(tick, 25);
+    };
+    tick();
+  }
+
+  function showHome() {
+    current = null;
+    $('#home-view').hidden = false;
+    $('#app-view').hidden = true;
+    document.title = HOME_TITLE;
+    if (/#/.test(location.href)) {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    }
+    syncBarTheme();
+    window.scrollTo(0, 0);
+  }
+
+  // 甘特图的深色是它自己的状态（默认跟随系统），顶部条跟着走，避免上浅下深
+  function syncBarTheme() {
+    var scope = document.getElementById('gantt-dark-scope');
+    var isDark = current === 'gantt' && !!scope && scope.classList.contains('dark');
+    $('#app-view').classList.toggle('theme-dark', isDark);
+  }
+  var scopeEl = document.getElementById('gantt-dark-scope');
+  if (scopeEl && window.MutationObserver) {
+    new MutationObserver(syncBarTheme)
+      .observe(scopeEl, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  function showApp(view) {
+    if (!META[view]) return;
+    current = view;
+    $('#home-view').hidden = true;
+    $('#app-view').hidden = false;
+    $('#app-title').textContent = META[view].title;
+    $('#app-hint').textContent = META[view].hint;
+    document.title = META[view].title + ' · 工程进度计划工具箱';
+
+    var panes = document.querySelectorAll('.app-pane');
+    for (var i = 0; i < panes.length; i++) {
+      panes[i].hidden = panes[i].id !== paneId(view);
+    }
+    try { history.replaceState(null, '', '#' + view); } catch (e) {}
+    ensureMounted(view);
+    syncBarTheme();
+  }
+
+  // 卡片：点击进入；非 button 元素额外补键盘支持（button 本身回车/空格就会触发 click）
+  document.querySelectorAll('[data-open]').forEach(function (card) {
+    var open = function () { showApp(card.getAttribute('data-open')); };
+    card.addEventListener('click', open);
+    var tag = card.tagName;
+    if (tag !== 'BUTTON' && tag !== 'A') {
+      card.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+      });
+    }
+  });
+
+  $('#btn-back').addEventListener('click', showHome);
+
+  // Esc 返回首页（弹窗自己会先吃掉 Esc，不受影响）
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && current && !document.querySelector('.modal.open, [class*="fixed inset-0"]')) {
+      showHome();
+    }
+  });
+
+  // 支持用 #gantt / #timescale 直接进入（刷新后仍停在该工具）
+  function routeFromHash() {
+    var h = (location.hash || '').replace('#', '');
+    if (META[h]) showApp(h); else showHome();
+  }
+  window.addEventListener('hashchange', routeFromHash);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', routeFromHash);
+  } else {
+    routeFromHash();
+  }
+})();
+</script>
+
 </body>
 </html>
